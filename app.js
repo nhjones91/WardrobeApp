@@ -97,7 +97,16 @@ function readPhoto(file, max = 900) {
   });
 }
 
-const thumb = (i, cls = '') => i && i.photo ? `<img src="${i.photo}" alt="" ${cls}>` : `<span>${ICONS[i?.category] || '🏷️'}</span>`;
+const ICON_RULES = [
+  [/coat|jacket|outer|blazer|puffer|trench|parka/i, COAT], [/dress|gown/i, '👗'],
+  [/shoe|sneaker|boot|heel|sandal|footwear|flat/i, '👟'], [/bag|purse|clutch|tote/i, '👜'],
+  [/jewel|ring|necklace|earring|bracelet/i, '💍'], [/active|gym|sport|workout/i, '🩳'],
+  [/swim|bikini|beach/i, '👙'], [/sock|hosiery|tights/i, '🧦'], [/hat|cap\b|beanie/i, '🧢'],
+  [/scarf|accessor|belt|glove/i, '🧣'], [/bottom|pant|jean|trouser|skirt|short|legging/i, '👖'],
+  [/top|shirt|tee|blouse|knit|jumper|sweater|hoodie|cardigan/i, '👕'],
+];
+const iconFor = name => ICONS[name] || (ICON_RULES.find(([re]) => re.test(name || '')) || [])[1] || '🏷️';
+const thumb = (i, cls = '') => i && i.photo ? `<img src="${i.photo}" alt="" ${cls}>` : `<span>${iconFor(i?.category)}</span>`;
 
 /* ---------- sheet ---------- */
 const sheet = $('#sheet');
@@ -137,7 +146,7 @@ function homeView() {
   }
   const tile = (key, icon, name, n) => `<button class="cat-tile" data-opencat="${esc(key)}"><span class="ic">${icon}</span><b>${esc(name)}</b><span class="muted">${n} item${n === 1 ? '' : 's'}</span></button>`;
   const tiles = tile(ALL, '🗂️', 'All items', state.items.length)
-    + allCats().map(c => tile(c, ICONS[c] || '🏷️', c, state.items.filter(i => i.category === c).length)).join('');
+    + allCats().map(c => tile(c, iconFor(c), c, state.items.filter(i => i.category === c).length)).join('');
   const colls = allColls().map(c => tile('coll:' + c, '✨', c, state.items.filter(i => i.tags.includes(c)).length)).join('');
   return `${searchBox('Search all your clothes…')}
     <div class="cat-grid">${tiles}</div>
