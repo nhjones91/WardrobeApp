@@ -68,6 +68,8 @@ async function load() {
     if (!Array.isArray(i.subs)) i.subs = i.sub ? [i.sub] : [];
     delete i.sub;
     if (!Array.isArray(i.tags)) i.tags = [];
+    if (!Array.isArray(i.photos)) i.photos = i.photo ? [i.photo] : [];
+    delete i.photo;
   }
 }
 const isColl = () => typeof state.cat === 'string' && state.cat.startsWith('coll:');
@@ -106,7 +108,7 @@ const ICON_RULES = [
   [/top|shirt|tee|blouse|knit|jumper|sweater|hoodie|cardigan/i, '👕'],
 ];
 const iconFor = name => ICONS[name] || (ICON_RULES.find(([re]) => re.test(name || '')) || [])[1] || '🏷️';
-const thumb = (i, cls = '') => i && i.photo ? `<img src="${i.photo}" alt="" ${cls}>` : `<span>${iconFor(i?.category)}</span>`;
+const thumb = (i, cls = '') => i && i.photos && i.photos[0] ? `<img src="${i.photos[0]}" alt="" ${cls}>` : `<span>${iconFor(i?.category)}</span>`;
 
 /* ---------- sheet ---------- */
 const sheet = $('#sheet');
@@ -357,7 +359,8 @@ function manageCats() {
 function itemDetail(id) {
   const i = itemById(id); if (!i) return;
   openSheet(`
-    ${i.photo ? `<img class="hero" src="${i.photo}" alt="">` : ''}
+    ${i.photos.length ? `<div class="gal-wrap"><div class="gallery" id="gallery">${i.photos.map(p => `<img src="${p}" alt="">`).join('')}</div>${i.photos.length > 1 ? `<span class="gal-count" id="galCount">1 / ${i.photos.length}</span>` : ''}</div>
+    ${i.photos.length > 1 ? `<div class="gthumbs">${i.photos.map((p, n) => `<button type="button" data-g="${n}"><img src="${p}" alt=""></button>`).join('')}</div>` : ''}` : ''}
     <h2 style="margin-top:12px">${esc(i.name)}</h2>
     <div class="muted">${esc(i.category)}${i.subs.length ? ' › ' + esc(i.subs.join(', ')) : ''}</div>
     <dl class="kv">
@@ -369,6 +372,12 @@ function itemDetail(id) {
       <button class="btn primary" data-act="edit" data-id="${i.id}">Edit</button>
       <button class="btn" data-act="close">Close</button>
     </div>`);
+  const g = $('#gallery');
+  if (g && i.photos.length > 1) {
+    const upd = () => { $('#galCount').textContent = `${Math.round(g.scrollLeft / g.clientWidth) + 1} / ${i.photos.length}`; };
+    g.addEventListener('scroll', upd, { passive: true });
+    sheet.querySelector('.gthumbs').onclick = e => { const b = e.target.closest('[data-g]'); if (b) g.scrollTo({ left: +b.dataset.g * g.clientWidth, behavior: 'smooth' }); };
+  }
 }
 
 function itemForm(id, preset = {}) {
@@ -377,12 +386,9 @@ function itemForm(id, preset = {}) {
   openSheet(`
     <h2>${id ? 'Edit item' : 'Add item'}</h2>
     <form id="itemForm" data-id="${id || ''}">
-      <label>Photo</label>
-      <div class="photo-pick">
-        <div class="thumb" id="pthumb">${i.photo ? `<img src="${i.photo}" alt="">` : '📷'}</div>
-        <div style="flex:1"><input type="file" id="photo" accept="image/*">
-        ${i.photo ? '<button type="button" class="btn" id="rmPhoto" style="margin-top:8px;padding:8px 12px">Remove photo</button>' : ''}</div>
-      </div>
+      <label>Photos <span class="muted">(first is the cover · up to 8)</span></label>
+      <div class="pgrid" id="photoGrid"></div>
+      <input type="file" id="photo" accept="image/*" multiple hidden>
       <label>Name *</label><input name="name" required maxlength="80" value="${esc(i.name)}" placeholder="e.g. Navy wool blazer">
       <div class="row">
         <div><label>Category</label><select name="category" id="catSel">${opts(allCats(), i.category)}</select></div>
@@ -430,13 +436,24 @@ function itemForm(id, preset = {}) {
   });
   drawSubs(); drawColls();
   $('#catSel').onchange = () => { selSubs = new Set(); drawSubs(); };
-  let photo = i.photo || null;
-  $('#photo').onchange = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    try { photo = await readPhoto(f); $('#pthumb').innerHTML = `<img src="${photo}" alt="">`; }
-    catch (err) { toast(err.message); }
+  let photos = [...(i.photos || [])];
+  const MAXP = 8;
+  const drawPhotos = () => {
+    $('#photoGrid').innerHTML = photos.map((p, n) => `<div class="pt"><img src="${p}" alt=""><button type="button" class="x" data-rm="${n}" aria-label="Remove photo">✕</button>${n ? `<button type="button" class="cv" data-cover="${n}">Make cover</button>` : '<span class="cv on">Cover</span>'}</div>`).join('')
+      + (photos.length < MAXP ? `<button type="button" class="pt add" data-addph><span>＋</span><small>Add photos</small></button>` : '');
   };
-  const rm = $('#rmPhoto'); if (rm) rm.onclick = () => { photo = null; $('#pthumb').textContent = '📷'; rm.remove(); };
+  drawPhotos();
+  $('#photoGrid').onclick = e => {
+    const rm = e.target.closest('[data-rm]'), cv = e.target.closest('[data-cover]');
+    if (rm) { photos.splice(+rm.dataset.rm, 1); drawPhotos(); }
+    else if (cv) { const [p] = photos.splice(+cv.dataset.cover, 1); photos.unshift(p); drawPhotos(); }
+    else if (e.target.closest('[data-addph]')) $('#photo').click();
+  };
+  $('#photo').onchange = async e => {
+    const files = [...e.target.files].slice(0, MAXP - photos.length);
+    for (const f of files) { try { photos.push(await readPhoto(f)); } catch (err) { toast(err.message); } }
+    e.target.value = ''; drawPhotos();
+  };
   $('#itemForm').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -445,7 +462,7 @@ function itemForm(id, preset = {}) {
       id: id || uid(), createdAt: prev?.createdAt || Date.now(), wears: prev?.wears || [],
       name: f.get('name').trim(), category: f.get('category'),
       brand: f.get('brand').trim(), color: f.get('color').trim(), size: f.get('size').trim(),
-      notes: f.get('notes').trim(), photo,
+      notes: f.get('notes').trim(), photos,
       subs: [...selSubs], tags: [...selColls],
     };
     if (!item.name) return;
