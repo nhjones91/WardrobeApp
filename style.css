@@ -1,11 +1,11 @@
 :root{
   --bg:#faf7f2; --card:#fff; --ink:#1f1d1a; --muted:#7a746b; --line:#e8e2d8;
-  --accent:#3d5a47; --accent-ink:#fff; --danger:#b3382c; --chip:#efe9dd;
+  --accent:#f7b8cc; --accent-ink:#5a1f35; --accent-text:#c04a78; --danger:#b3382c; --chip:#efe9dd;
   --r:14px;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: dark){
-  :root{--bg:#161513;--card:#201f1c;--ink:#f1ede6;--muted:#9c958a;--line:#33302b;--accent:#8fb59c;--accent-ink:#10150f;--chip:#2a2824;--danger:#e57a6d}
+  :root{--bg:#161513;--card:#201f1c;--ink:#f1ede6;--muted:#9c958a;--line:#33302b;--accent:#f4b8cf;--accent-ink:#2a1019;--accent-text:#f4b8cf;--chip:#2a2824;--danger:#e57a6d}
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
@@ -19,7 +19,7 @@ main{padding:8px 16px 24px;max-width:900px;margin:0 auto}
 
 .tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 .tabs button{flex:1;padding:14px 4px;background:none;border:0;color:var(--muted);font-weight:600}
-.tabs button.on{color:var(--accent)}
+.tabs button.on{color:var(--accent-text)}
 
 .fab{position:fixed;right:18px;bottom:calc(76px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);font-size:2rem;line-height:1;box-shadow:0 6px 18px rgba(0,0,0,.25);z-index:6;cursor:pointer}
 .fab.hide{display:none}
@@ -94,7 +94,7 @@ h3.sec{margin:20px 0 8px;font-size:1rem}
 .cat-tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px 14px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;min-height:116px;justify-content:flex-end}
 .cat-tile .ic{font-size:2rem;margin-bottom:auto}
 .cat-tile b{font-size:1.02rem}
-.back{background:none;border:0;color:var(--accent);font-weight:600;padding:6px 0 2px;font-size:1rem;cursor:pointer}
+.back{background:none;border:0;color:var(--accent-text);font-weight:600;padding:6px 0 2px;font-size:1rem;cursor:pointer}
 .chip small{opacity:.65;margin-left:2px}
 [hidden]{display:none!important}
 .chips.wrap{flex-wrap:wrap;overflow:visible;padding-bottom:6px}

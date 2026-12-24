@@ -21,7 +21,8 @@ let COLLS = (() => {
   return ['Going out'];
 })();
 const saveColls = () => { try { localStorage.setItem('wardrobe.colls', JSON.stringify(COLLS)); } catch {} };
-const ICONS = { Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: '🧥', Shoes: '👟', Bags: '👜', Accessories: '🧣', Jewellery: '💍', Activewear: '🩳', Other: '🏷️' };
+const COAT = '<svg viewBox="3 4 58 60" width="1.15em" height="1.2em" aria-hidden="true" style="display:block"><path d="M22 6 13 11 5 49l9 3 4-21-5 32h38l-5-32 4 21 9-3-8-38-9-5Z" fill="#d2a97e"/><path d="M22 6l10 36-10 4-7-26Zm20 0L32 42l10 4 7-26Z" fill="#b58a60"/><path d="M24 6l8 24 8-24Z" fill="#f6ece1"/><path d="M32 42v20" stroke="#a37b55" stroke-width="1.5"/><path d="M17 36h30" stroke="#a37b55" stroke-width="2.5" stroke-linecap="round"/><circle cx="28.5" cy="48" r="1.8" fill="#6b4f35"/><circle cx="28.5" cy="55" r="1.8" fill="#6b4f35"/></svg>';
+const ICONS = { Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: COAT, Shoes: '👟', Bags: '👜', Accessories: '🧣', Jewellery: '💍', Activewear: '🩳', Other: '🏷️' };
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -73,8 +74,6 @@ const isColl = () => typeof state.cat === 'string' && state.cat.startsWith('coll
 const collName = () => state.cat.slice(5);
 
 /* ---------- derived numbers ---------- */
-const wearCount = i => (i.wears || []).length;
-const lastWorn = i => (i.wears || []).slice().sort().pop();
 
 /* ---------- helpers ---------- */
 function toast(msg) {
@@ -175,9 +174,8 @@ function outfitsView() {
     return `<div class="outfit">
       <h3>${esc(o.name)}</h3>
       <div class="strip">${its.map(i => `<div class="t">${thumb(i)}</div>`).join('') || '<span class="muted">Items were removed</span>'}</div>
-      <div class="muted" style="margin-bottom:10px">${its.length} piece${its.length === 1 ? '' : 's'} · worn ${(o.wears || []).length}×${(o.wears || []).length ? ' · last ' + fmtDate((o.wears).slice().sort().pop()) : ''}</div>
+      <div class="muted" style="margin-bottom:10px">${its.length} piece${its.length === 1 ? '' : 's'}</div>
       <div class="row">
-        <button class="btn primary" data-wore-outfit="${o.id}">Wore today</button>
         <button class="btn" data-edit-outfit="${o.id}">Edit</button>
       </div></div>`;
   }).join('');
@@ -186,24 +184,17 @@ function outfitsView() {
 function statsView() {
   const its = state.items;
   if (!its.length) return `<div class="empty"><b>Nothing to analyse yet</b>Add some items first.</div>` + backupBlock();
-  const totalWears = its.reduce((a, i) => a + wearCount(i), 0);
   const byCat = allCats().map(c => [c, its.filter(i => i.category === c).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
   const max = byCat[0][1];
-  const most = its.filter(i => wearCount(i)).sort((a, b) => wearCount(b) - wearCount(a)).slice(0, 5);
-  const never = its.filter(i => !wearCount(i));
   const row = (i, right) => `<div data-item="${i.id}"><span>${esc(i.name)}</span><span class="muted">${right}</span></div>`;
   return `
     <div class="tiles">
       <div class="tile"><span class="muted">Items</span><b>${its.length}</b></div>
-      <div class="tile"><span class="muted">Wears</span><b>${totalWears}</b></div>
-      <div class="tile"><span class="muted">Never worn</span><b>${never.length}</b></div>
+      <div class="tile"><span class="muted">Categories</span><b>${new Set(its.map(i => i.category)).size}</b></div>
+      <div class="tile"><span class="muted">Outfits</span><b>${state.outfits.length}</b></div>
     </div>
     <h3 class="sec">By category</h3>
     ${byCat.map(([c, n]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${(n / max) * 100}%"></i><span class="muted">${n}</span></div>`).join('')}
-    <h3 class="sec">Most worn</h3>
-    ${most.length ? `<div class="list">${most.map(i => row(i, `${wearCount(i)}×`)).join('')}</div>` : '<p class="muted">Log some wears to see this.</p>'}
-    <h3 class="sec">Never worn (${never.length})</h3>
-    ${never.length ? `<div class="list">${never.slice(0, 20).map(i => row(i, esc(i.category))).join('')}</div>` : '<p class="muted">Everything has been worn at least once.</p>'}
     ${backupBlock()}`;
 }
 
@@ -356,23 +347,17 @@ function manageCats() {
 /* ---------- item sheets ---------- */
 function itemDetail(id) {
   const i = itemById(id); if (!i) return;
-  const lw = lastWorn(i);
   openSheet(`
     ${i.photo ? `<img class="hero" src="${i.photo}" alt="">` : ''}
     <h2 style="margin-top:12px">${esc(i.name)}</h2>
     <div class="muted">${esc(i.category)}${i.subs.length ? ' › ' + esc(i.subs.join(', ')) : ''}</div>
     <dl class="kv">
       ${[['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size],
-         ['Worn', `${wearCount(i)} time${wearCount(i) === 1 ? '' : 's'}${lw ? ' · last ' + fmtDate(lw) : ''}`],
          ['Notes', i.notes]]
         .filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}
     </dl>
     <div class="stack">
-      <button class="btn primary" data-act="wear" data-id="${i.id}">Wore today</button>
-      <div class="row">
-        <button class="btn" data-act="unwear" data-id="${i.id}" ${wearCount(i) ? '' : 'disabled'}>Undo last wear</button>
-        <button class="btn" data-act="edit" data-id="${i.id}">Edit</button>
-      </div>
+      <button class="btn primary" data-act="edit" data-id="${i.id}">Edit</button>
       <button class="btn" data-act="close">Close</button>
     </div>`);
 }
@@ -498,13 +483,6 @@ function outfitForm(id) {
   if (d) d.onclick = async () => { if (confirm('Delete this outfit? Your items are not affected.')) { await db.del('outfits', o.id); await load(); closeSheet(); render(); } };
 }
 
-/* ---------- wear logging ---------- */
-async function logWear(i) {
-  const t = today(); i.wears = i.wears || [];
-  if (i.wears.includes(t)) return false;
-  i.wears.push(t); await db.put('items', i); return true;
-}
-
 /* ---------- backup ---------- */
 async function exportBackup() {
   const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, collections: COLLS, items: state.items, outfits: state.outfits };
@@ -536,14 +514,6 @@ document.addEventListener('click', async e => {
   const oc = t.closest('[data-opencat]'); if (oc) { openCat(oc.dataset.opencat); return; }
   const sb = t.closest('[data-sub]'); if (sb) { state.sub = sb.dataset.sub; render(); return; }
   const card = t.closest('[data-item]'); if (card && !t.closest('[data-pick]')) { itemDetail(card.dataset.item); return; }
-  const wo = t.closest('[data-wore-outfit]');
-  if (wo) {
-    const o = state.outfits.find(x => x.id === wo.dataset.woreOutfit); const t0 = today();
-    o.wears = o.wears || []; if (!o.wears.includes(t0)) o.wears.push(t0);
-    await db.put('outfits', o);
-    for (const id of o.itemIds) { const i = itemById(id); if (i) await logWear(i); }
-    await load(); render(); toast('Logged for today'); return;
-  }
   const eo = t.closest('[data-edit-outfit]'); if (eo) { outfitForm(eo.dataset.editOutfit); return; }
   const act = t.closest('[data-act]');
   if (act) {
@@ -554,8 +524,6 @@ document.addEventListener('click', async e => {
     if (a === 'colls') manageColls();
     if (a === 'back') { history.state && history.state.cat ? history.back() : goHome(); }
     if (a === 'edit') itemForm(id);
-    if (a === 'wear') { const ok = await logWear(itemById(id)); await load(); render(); itemDetail(id); toast(ok ? 'Logged for today' : 'Already logged today'); }
-    if (a === 'unwear') { const i = itemById(id); i.wears.sort(); i.wears.pop(); await db.put('items', i); await load(); render(); itemDetail(id); }
     if (a === 'delete' && confirm('Delete this item? It will also be removed from any outfits.')) {
       await db.del('items', id);
       for (const o of state.outfits) if ((o.itemIds || []).includes(id)) { o.itemIds = o.itemIds.filter(x => x !== id); await db.put('outfits', o); }
