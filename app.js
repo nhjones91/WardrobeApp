@@ -1,7 +1,12 @@
 'use strict';
 /* Wardrobe — a tiny on-device app. Data lives in IndexedDB in this browser. */
 
-const CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Bags', 'Accessories', 'Jewellery', 'Activewear', 'Other'];
+const DEFAULT_CATS = ['Tops', 'Bottoms', 'Dresses', 'Outerwear', 'Shoes', 'Bags', 'Accessories', 'Jewellery', 'Activewear', 'Other'];
+let CATS = (() => {
+  try { const c = JSON.parse(localStorage.getItem('wardrobe.cats')); if (Array.isArray(c) && c.length) return c; } catch {}
+  return DEFAULT_CATS.slice();
+})();
+const saveCats = () => { try { localStorage.setItem('wardrobe.cats', JSON.stringify(CATS)); } catch {} };
 const SEASONS = ['All year', 'Summer', 'Autumn', 'Winter', 'Spring'];
 const ICONS = { Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: '🧥', Shoes: '👟', Bags: '👜', Accessories: '🧣', Jewellery: '💍', Activewear: '🩳', Other: '🏷️' };
 
@@ -103,8 +108,9 @@ function filtered() {
 
 function wardrobeView() {
   if (!state.items.length) return `<div class="empty"><b>Your wardrobe is empty</b>Tap + to add your first piece.</div>`;
-  const used = CATS.filter(c => state.items.some(i => i.category === c));
-  const chips = ['All', ...used].map(c => `<button class="chip ${state.cat === c ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
+  const used = allCats().filter(c => state.items.some(i => i.category === c));
+  const chips = ['All', ...used].map(c => `<button class="chip ${state.cat === c ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')
+    + `<button class="chip" data-act="cats">⚙ Categories</button>`;
   const list = filtered();
   const cards = list.map(i => `
     <button class="card" data-item="${i.id}">
@@ -137,7 +143,7 @@ function statsView() {
   if (!its.length) return `<div class="empty"><b>Nothing to analyse yet</b>Add some items first.</div>` + backupBlock();
   const spent = its.reduce((a, i) => a + (i.price || 0), 0);
   const totalWears = its.reduce((a, i) => a + wearCount(i), 0);
-  const byCat = CATS.map(c => [c, its.filter(i => i.category === c).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  const byCat = allCats().map(c => [c, its.filter(i => i.category === c).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
   const max = byCat[0][1];
   const most = its.filter(i => wearCount(i)).sort((a, b) => wearCount(b) - wearCount(a)).slice(0, 5);
   const never = its.filter(i => !wearCount(i));
@@ -158,10 +164,65 @@ function statsView() {
 }
 
 const backupBlock = () => `
+  <h3 class="sec">Categories</h3>
+  <div class="row"><button class="btn" data-act="cats">Manage categories</button></div>
   <h3 class="sec">Backup</h3>
   <p class="muted">Your data is stored only in this browser. Export a backup now and then, especially before clearing browser data or switching phones.</p>
   <div class="row"><button class="btn" id="export">Export backup</button><button class="btn" id="import">Import backup</button></div>
   <input type="file" id="importFile" accept="application/json,.json" hidden>`;
+
+/* ---------- categories ---------- */
+// every category in use, even one that was removed from the list
+const allCats = () => [...CATS, ...state.items.map(i => i.category).filter(c => c && !CATS.includes(c))]
+  .filter((c, n, a) => a.indexOf(c) === n);
+
+function manageCats() {
+  const draw = () => {
+    openSheet(`
+      <h2>Categories</h2>
+      <p class="muted">Rename, remove or add the groups you sort your wardrobe into.</p>
+      <div id="catRows">${CATS.map((c, n) => {
+        const k = state.items.filter(i => i.category === c).length;
+        return `<div class="row" style="align-items:center;margin-bottom:8px">
+          <input data-rename="${n}" value="${esc(c)}" maxlength="30" aria-label="Category name">
+          <span class="muted" style="flex:none;width:56px">${k} item${k === 1 ? '' : 's'}</span>
+          <button class="btn danger" style="flex:none;padding:10px 12px" data-delcat="${n}" aria-label="Delete ${esc(c)}">✕</button>
+        </div>`;
+      }).join('')}</div>
+      <label>Add a category</label>
+      <div class="row"><input id="newCat" maxlength="30" placeholder="e.g. Workwear"><button class="btn primary" id="addCat" style="flex:none">Add</button></div>
+      <div class="stack"><button class="btn" data-act="close">Done</button></div>`);
+    sheet.querySelectorAll('[data-rename]').forEach(inp => inp.onchange = async () => {
+      const n = +inp.dataset.rename, old = CATS[n], nv = inp.value.trim();
+      if (!nv || nv === old) return draw();
+      if (CATS.some((c, j) => j !== n && c.toLowerCase() === nv.toLowerCase())) { toast('That category already exists'); return draw(); }
+      CATS[n] = nv; saveCats();
+      for (const i of state.items.filter(i => i.category === old)) { i.category = nv; await db.put('items', i); }
+      if (state.cat === old) state.cat = nv;
+      await load(); render(); draw();
+    });
+    sheet.querySelectorAll('[data-delcat]').forEach(b => b.onclick = async () => {
+      const c = CATS[+b.dataset.delcat], k = state.items.filter(i => i.category === c).length;
+      if (CATS.length <= 1) return toast('Keep at least one category');
+      if (k && !confirm(`${k} item${k === 1 ? '' : 's'} in "${c}" will move to "Other". Continue?`)) return;
+      CATS.splice(+b.dataset.delcat, 1);
+      if (k) {
+        if (!CATS.includes('Other')) CATS.push('Other');
+        for (const i of state.items.filter(i => i.category === c)) { i.category = 'Other'; await db.put('items', i); }
+      }
+      saveCats(); if (state.cat === c) state.cat = 'All';
+      await load(); render(); draw();
+    });
+    const add = () => {
+      const v = $('#newCat').value.trim(); if (!v) return;
+      if (CATS.some(c => c.toLowerCase() === v.toLowerCase())) return toast('That category already exists');
+      CATS.push(v); saveCats(); render(); draw();
+    };
+    $('#addCat').onclick = add;
+    $('#newCat').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  };
+  draw();
+}
 
 /* ---------- item sheets ---------- */
 function itemDetail(id) {
@@ -202,7 +263,7 @@ function itemForm(id) {
       </div>
       <label>Name *</label><input name="name" required maxlength="80" value="${esc(i.name)}" placeholder="e.g. Navy wool blazer">
       <div class="row">
-        <div><label>Category</label><select name="category">${opts(CATS, i.category)}</select></div>
+        <div><label>Category</label><select name="category">${opts(allCats(), i.category)}</select></div>
         <div><label>Season</label><select name="season">${opts(SEASONS, i.season)}</select></div>
       </div>
       <div class="row">
@@ -292,7 +353,7 @@ async function logWear(i) {
 
 /* ---------- backup ---------- */
 async function exportBackup() {
-  const data = { version: 1, exported: new Date().toISOString(), items: state.items, outfits: state.outfits };
+  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, items: state.items, outfits: state.outfits };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `wardrobe-backup-${today()}.json`; a.click();
@@ -303,6 +364,7 @@ async function importBackup(file) {
   try { data = JSON.parse(await file.text()); } catch { return toast('That is not a valid backup file'); }
   if (!Array.isArray(data.items)) return toast('That is not a wardrobe backup');
   if (!confirm(`Replace everything with this backup (${data.items.length} items, ${(data.outfits || []).length} outfits)?`)) return;
+  if (Array.isArray(data.categories) && data.categories.length) { CATS = data.categories.map(String); saveCats(); }
   await db.clear('items'); await db.clear('outfits');
   for (const i of data.items) if (i && i.id) await db.put('items', i);
   for (const o of data.outfits || []) if (o && o.id) await db.put('outfits', o);
@@ -330,6 +392,7 @@ document.addEventListener('click', async e => {
   if (act) {
     const { act: a, id } = act.dataset;
     if (a === 'close') closeSheet();
+    if (a === 'cats') manageCats();
     if (a === 'edit') itemForm(id);
     if (a === 'wear') { const ok = await logWear(itemById(id)); await load(); render(); itemDetail(id); toast(ok ? 'Logged for today' : 'Already logged today'); }
     if (a === 'unwear') { const i = itemById(id); i.wears.sort(); i.wears.pop(); await db.put('items', i); await load(); render(); itemDetail(id); }
