@@ -21,13 +21,11 @@ let COLLS = (() => {
   return ['Going out'];
 })();
 const saveColls = () => { try { localStorage.setItem('wardrobe.colls', JSON.stringify(COLLS)); } catch {} };
-const SEASONS = ['All year', 'Summer', 'Autumn', 'Winter', 'Spring'];
 const ICONS = { Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: '🧥', Shoes: '👟', Bags: '👜', Accessories: '🧣', Jewellery: '💍', Activewear: '🩳', Other: '🏷️' };
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-const money = n => new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' }).format(n || 0);
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const fmtDate = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
@@ -77,7 +75,6 @@ const collName = () => state.cat.slice(5);
 /* ---------- derived numbers ---------- */
 const wearCount = i => (i.wears || []).length;
 const lastWorn = i => (i.wears || []).slice().sort().pop();
-const costPerWear = i => (i.price && wearCount(i)) ? i.price / wearCount(i) : null;
 
 /* ---------- helpers ---------- */
 function toast(msg) {
@@ -122,7 +119,7 @@ function render() {
   else v.innerHTML = statsView();
 }
 
-const matches = (i, q) => !q || [i.name, i.brand, i.color, i.category, i.subs.join(' '), i.tags.join(' '), i.season, i.size, i.notes].join(' ').toLowerCase().includes(q);
+const matches = (i, q) => !q || [i.name, i.brand, i.color, i.category, i.subs.join(' '), i.tags.join(' '), i.size, i.notes].join(' ').toLowerCase().includes(q);
 const catItems = () => state.cat === ALL ? state.items : isColl() ? state.items.filter(i => i.tags.includes(collName())) : state.items.filter(i => i.category === state.cat);
 
 const itemCard = i => `
@@ -189,7 +186,6 @@ function outfitsView() {
 function statsView() {
   const its = state.items;
   if (!its.length) return `<div class="empty"><b>Nothing to analyse yet</b>Add some items first.</div>` + backupBlock();
-  const spent = its.reduce((a, i) => a + (i.price || 0), 0);
   const totalWears = its.reduce((a, i) => a + wearCount(i), 0);
   const byCat = allCats().map(c => [c, its.filter(i => i.category === c).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
   const max = byCat[0][1];
@@ -199,15 +195,15 @@ function statsView() {
   return `
     <div class="tiles">
       <div class="tile"><span class="muted">Items</span><b>${its.length}</b></div>
-      <div class="tile"><span class="muted">Value</span><b>${money(spent)}</b></div>
       <div class="tile"><span class="muted">Wears</span><b>${totalWears}</b></div>
+      <div class="tile"><span class="muted">Never worn</span><b>${never.length}</b></div>
     </div>
     <h3 class="sec">By category</h3>
     ${byCat.map(([c, n]) => `<div class="bar"><span>${esc(c)}</span><i style="width:${(n / max) * 100}%"></i><span class="muted">${n}</span></div>`).join('')}
     <h3 class="sec">Most worn</h3>
-    ${most.length ? `<div class="list">${most.map(i => row(i, `${wearCount(i)}×${costPerWear(i) ? ' · ' + money(costPerWear(i)) + '/wear' : ''}`)).join('')}</div>` : '<p class="muted">Log some wears to see this.</p>'}
+    ${most.length ? `<div class="list">${most.map(i => row(i, `${wearCount(i)}×`)).join('')}</div>` : '<p class="muted">Log some wears to see this.</p>'}
     <h3 class="sec">Never worn (${never.length})</h3>
-    ${never.length ? `<div class="list">${never.slice(0, 20).map(i => row(i, i.price ? money(i.price) : esc(i.category))).join('')}</div>` : '<p class="muted">Everything has been worn at least once.</p>'}
+    ${never.length ? `<div class="list">${never.slice(0, 20).map(i => row(i, esc(i.category))).join('')}</div>` : '<p class="muted">Everything has been worn at least once.</p>'}
     ${backupBlock()}`;
 }
 
@@ -360,16 +356,15 @@ function manageCats() {
 /* ---------- item sheets ---------- */
 function itemDetail(id) {
   const i = itemById(id); if (!i) return;
-  const cpw = costPerWear(i), lw = lastWorn(i);
+  const lw = lastWorn(i);
   openSheet(`
     ${i.photo ? `<img class="hero" src="${i.photo}" alt="">` : ''}
     <h2 style="margin-top:12px">${esc(i.name)}</h2>
     <div class="muted">${esc(i.category)}${i.subs.length ? ' › ' + esc(i.subs.join(', ')) : ''}</div>
     <dl class="kv">
-      ${[['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size], ['Season', i.season],
-         ['Price', i.price ? money(i.price) : ''], ['Bought', fmtDate(i.purchased)],
+      ${[['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size],
          ['Worn', `${wearCount(i)} time${wearCount(i) === 1 ? '' : 's'}${lw ? ' · last ' + fmtDate(lw) : ''}`],
-         ['Cost per wear', cpw ? money(cpw) : ''], ['Notes', i.notes]]
+         ['Notes', i.notes]]
         .filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}
     </dl>
     <div class="stack">
@@ -397,7 +392,6 @@ function itemForm(id, preset = {}) {
       <label>Name *</label><input name="name" required maxlength="80" value="${esc(i.name)}" placeholder="e.g. Navy wool blazer">
       <div class="row">
         <div><label>Category</label><select name="category" id="catSel">${opts(allCats(), i.category)}</select></div>
-        <div><label>Season</label><select name="season">${opts(SEASONS, i.season)}</select></div>
       </div>
       <label>Subcategories <span class="muted">(pick any)</span></label>
       <div id="subPick"></div>
@@ -409,9 +403,7 @@ function itemForm(id, preset = {}) {
       </div>
       <div class="row">
         <div><label>Size</label><input name="size" value="${esc(i.size)}"></div>
-        <div><label>Price (AUD)</label><input name="price" type="number" min="0" step="0.01" inputmode="decimal" value="${i.price ?? ''}"></div>
       </div>
-      <label>Purchase date</label><input name="purchased" type="date" value="${esc(i.purchased)}">
       <label>Notes</label><textarea name="notes">${esc(i.notes)}</textarea>
       <div class="stack">
         <button class="btn primary" type="submit">Save</button>
@@ -457,10 +449,9 @@ function itemForm(id, preset = {}) {
     const prev = id ? itemById(id) : null;
     const item = {
       id: id || uid(), createdAt: prev?.createdAt || Date.now(), wears: prev?.wears || [],
-      name: f.get('name').trim(), category: f.get('category'), season: f.get('season'),
+      name: f.get('name').trim(), category: f.get('category'),
       brand: f.get('brand').trim(), color: f.get('color').trim(), size: f.get('size').trim(),
-      price: f.get('price') === '' ? null : Math.max(0, parseFloat(f.get('price')) || 0),
-      purchased: f.get('purchased') || '', notes: f.get('notes').trim(), photo,
+      notes: f.get('notes').trim(), photo,
       subs: [...selSubs], tags: [...selColls],
     };
     if (!item.name) return;
