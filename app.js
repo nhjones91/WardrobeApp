@@ -16,6 +16,11 @@ let SUBS = (() => {
   return JSON.parse(JSON.stringify(DEFAULT_SUBS));
 })();
 const saveSubs = () => { try { localStorage.setItem('wardrobe.subs', JSON.stringify(SUBS)); } catch {} };
+let COLLS = (() => {
+  try { const x = JSON.parse(localStorage.getItem('wardrobe.colls')); if (Array.isArray(x)) return x; } catch {}
+  return ['Going out'];
+})();
+const saveColls = () => { try { localStorage.setItem('wardrobe.colls', JSON.stringify(COLLS)); } catch {} };
 const SEASONS = ['All year', 'Summer', 'Autumn', 'Winter', 'Spring'];
 const ICONS = { Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: '🧥', Shoes: '👟', Bags: '👜', Accessories: '🧣', Jewellery: '💍', Activewear: '🩳', Other: '🏷️' };
 
@@ -60,7 +65,14 @@ const itemById = id => state.items.find(i => i.id === id);
 async function load() {
   state.items = (await db.all('items')).sort((a, b) => b.createdAt - a.createdAt);
   state.outfits = (await db.all('outfits')).sort((a, b) => b.createdAt - a.createdAt);
+  for (const i of state.items) {
+    if (!Array.isArray(i.subs)) i.subs = i.sub ? [i.sub] : [];
+    delete i.sub;
+    if (!Array.isArray(i.tags)) i.tags = [];
+  }
 }
+const isColl = () => typeof state.cat === 'string' && state.cat.startsWith('coll:');
+const collName = () => state.cat.slice(5);
 
 /* ---------- derived numbers ---------- */
 const wearCount = i => (i.wears || []).length;
@@ -100,7 +112,7 @@ sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 /* ---------- views ---------- */
 function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
-  $('#title').textContent = state.tab === 'wardrobe' ? (state.cat === ALL ? 'All items' : state.cat || 'Wardrobe') : { outfits: 'Outfits', stats: 'Insights' }[state.tab];
+  $('#title').textContent = state.tab === 'wardrobe' ? (state.cat === ALL ? 'All items' : isColl() ? collName() : state.cat || 'Wardrobe') : { outfits: 'Outfits', stats: 'Insights' }[state.tab];
   const n = state.cat ? catItems().length : state.items.length;
   $('#count').textContent = state.tab === 'wardrobe' ? `${n} item${n === 1 ? '' : 's'}` : '';
   $('#fab').classList.toggle('hide', state.tab === 'stats');
@@ -110,14 +122,14 @@ function render() {
   else v.innerHTML = statsView();
 }
 
-const matches = (i, q) => !q || [i.name, i.brand, i.color, i.category, i.sub, i.season, i.size, i.notes].join(' ').toLowerCase().includes(q);
-const catItems = () => state.cat === ALL ? state.items : state.items.filter(i => i.category === state.cat);
+const matches = (i, q) => !q || [i.name, i.brand, i.color, i.category, i.subs.join(' '), i.tags.join(' '), i.season, i.size, i.notes].join(' ').toLowerCase().includes(q);
+const catItems = () => state.cat === ALL ? state.items : isColl() ? state.items.filter(i => i.tags.includes(collName())) : state.items.filter(i => i.category === state.cat);
 
 const itemCard = i => `
   <button class="card" data-item="${i.id}">
     <div class="ph">${thumb(i)}</div>
     <div class="meta"><div class="nm">${esc(i.name)}</div>
-    <div class="sub">${esc([i.sub, i.brand, i.color].filter(Boolean).join(' · ') || i.category)}</div></div>
+    <div class="sub">${esc([i.subs.join(', '), i.brand, i.color].filter(Boolean).join(' · ') || i.category)}</div></div>
   </button>`;
 const searchBox = ph => `<input class="search" id="q" type="search" placeholder="${ph}" value="${esc(state.q)}">`;
 
@@ -130,24 +142,33 @@ function homeView() {
   const tile = (key, icon, name, n) => `<button class="cat-tile" data-opencat="${esc(key)}"><span class="ic">${icon}</span><b>${esc(name)}</b><span class="muted">${n} item${n === 1 ? '' : 's'}</span></button>`;
   const tiles = tile(ALL, '🗂️', 'All items', state.items.length)
     + allCats().map(c => tile(c, ICONS[c] || '🏷️', c, state.items.filter(i => i.category === c).length)).join('');
+  const colls = allColls().map(c => tile('coll:' + c, '✨', c, state.items.filter(i => i.tags.includes(c)).length)).join('');
   return `${searchBox('Search all your clothes…')}
     <div class="cat-grid">${tiles}</div>
+    ${colls ? `<h3 class="sec">Collections</h3><div class="cat-grid">${colls}</div>` : ''}
     ${state.items.length ? '' : '<p class="muted" style="text-align:center;margin-top:20px">Open a category and tap + to add your first piece.</p>'}
-    <div class="row" style="margin-top:18px"><button class="btn" data-act="cats">⚙ Manage categories</button></div>`;
+    <div class="row" style="margin-top:18px"><button class="btn" data-act="cats">⚙ Categories</button><button class="btn" data-act="colls">⚙ Collections</button></div>`;
 }
 
 function catView() {
-  const c = state.cat, all = c === ALL, q = state.q.trim().toLowerCase();
+  const c = state.cat, all = c === ALL, coll = isColl(), q = state.q.trim().toLowerCase();
   const inCat = catItems();
-  const subs = all ? [] : allSubs(c);
-  const count = s => inCat.filter(i => s === NONE ? !i.sub : i.sub === s).length;
-  const chip = (key, label, n) => `<button class="chip ${state.sub === key ? 'on' : ''}" data-sub="${esc(key)}">${esc(label)}${n == null ? '' : ` <small>${n}</small>`}</button>`;
-  const chips = all ? '' : `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, count(s))).join('')}${subs.length && count(NONE) ? chip(NONE, 'Unsorted', count(NONE)) : ''}<button class="chip" data-act="subs">⚙ Subcategories</button></div>`;
-  const list = inCat.filter(i => (all || state.sub === 'All' || (state.sub === NONE ? !i.sub : i.sub === state.sub)) && matches(i, q));
+  const chip = (key, label, n) => `<button class="chip ${state.sub === key ? 'on' : ''}" data-sub="${esc(key)}">${esc(label)} <small>${n}</small></button>`;
+  let chips = '';
+  if (coll) {
+    const cats = allCats().filter(x => inCat.some(i => i.category === x));
+    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${cats.map(x => chip(x, x, inCat.filter(i => i.category === x).length)).join('')}</div>`;
+  } else if (!all) {
+    const subs = allSubs(c), unsorted = inCat.filter(i => !i.subs.length).length;
+    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.subs.includes(s)).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="subs">⚙ Subcategories</button></div>`;
+  }
+  const pass = i => all || state.sub === 'All' || (coll ? i.category === state.sub : state.sub === NONE ? !i.subs.length : i.subs.includes(state.sub));
+  const list = inCat.filter(i => pass(i) && matches(i, q));
+  const none = inCat.length ? 'Nothing matches.' : all ? 'No items yet.' : coll ? 'Nothing here yet.<br>Tap + to add a piece, or add existing items<br>from their edit screen.' : 'No items here yet.<br>Tap + to add one.';
   return `<button class="back" data-act="back">‹ Wardrobe</button>
-    ${searchBox(all ? 'Search all items…' : `Search ${esc(c)}…`)}
+    ${searchBox(all ? 'Search all items…' : `Search ${esc(coll ? collName() : c)}…`)}
     ${chips}
-    ${list.length ? `<div class="grid">${list.map(itemCard).join('')}</div>` : `<div class="empty">${inCat.length ? 'Nothing matches.' : (all ? 'No items yet.' : 'No items here yet.<br>Tap + to add one.')}</div>`}`;
+    ${list.length ? `<div class="grid">${list.map(itemCard).join('')}</div>` : `<div class="empty">${none}</div>`}`;
 }
 
 function outfitsView() {
@@ -203,52 +224,88 @@ const backupBlock = () => `
 const allCats = () => [...CATS, ...state.items.map(i => i.category).filter(c => c && !CATS.includes(c))]
   .filter((c, n, a) => a.indexOf(c) === n);
 
-const allSubs = (c, extra) => [...(SUBS[c] || []), ...state.items.filter(i => i.category === c).map(i => i.sub), extra]
+const allSubs = (c, extra) => [...(SUBS[c] || []), ...state.items.filter(i => i.category === c).flatMap(i => i.subs), ...(extra || [])]
   .filter((x, n, a) => x && a.indexOf(x) === n);
+const allColls = () => [...COLLS, ...state.items.flatMap(i => i.tags)].filter((x, n, a) => x && a.indexOf(x) === n);
+
+// generic rename / delete / add sheet used for subcategories and collections
+function manageList(cfg) {
+  const draw = () => {
+    const list = cfg.list();
+    openSheet(`
+      <h2>${esc(cfg.title)}</h2>
+      <p class="muted">${esc(cfg.blurb)}</p>
+      ${list.map((x, n) => {
+        const k = cfg.countOf(x);
+        return `<div class="row" style="align-items:center;margin-bottom:8px">
+          <input data-rename="${n}" value="${esc(x)}" maxlength="30" aria-label="Name">
+          <span class="muted" style="flex:none;width:56px">${k} item${k === 1 ? '' : 's'}</span>
+          <button class="btn danger" style="flex:none;padding:10px 12px" data-del="${n}" aria-label="Delete ${esc(x)}">✕</button></div>`;
+      }).join('') || '<p class="muted">None yet.</p>'}
+      <label>Add new</label>
+      <div class="row"><input id="newIn" maxlength="30" placeholder="${esc(cfg.example)}"><button class="btn primary" id="addIn" style="flex:none">Add</button></div>
+      <div class="stack"><button class="btn" data-act="close">Done</button></div>`);
+    sheet.querySelectorAll('[data-rename]').forEach(inp => inp.onchange = async () => {
+      const old = list[+inp.dataset.rename], nv = inp.value.trim();
+      if (!nv || nv === old) return draw();
+      if (list.some(x => x !== old && x.toLowerCase() === nv.toLowerCase())) { toast('That already exists'); return draw(); }
+      await cfg.rename(old, nv); await load(); render(); draw();
+    });
+    sheet.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const x = list[+b.dataset.del], k = cfg.countOf(x);
+      if (k && !confirm(cfg.confirmDelete(x, k))) return;
+      await cfg.remove(x); await load(); render(); draw();
+    });
+    const add = () => {
+      const v = $('#newIn').value.trim(); if (!v) return;
+      if (list.some(x => x.toLowerCase() === v.toLowerCase())) return toast('That already exists');
+      cfg.add(v); render(); draw();
+    };
+    $('#addIn').onclick = add;
+    $('#newIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  };
+  draw();
+}
 
 function manageSubs() {
   const c = state.cat;
-  const draw = () => {
-    const subs = SUBS[c] || (SUBS[c] = []);
-    openSheet(`
-      <h2>${esc(c)} subcategories</h2>
-      <p class="muted">Rename, remove or add the types within ${esc(c)}.</p>
-      ${subs.map((x, n) => {
-        const k = state.items.filter(i => i.category === c && i.sub === x).length;
-        return `<div class="row" style="align-items:center;margin-bottom:8px">
-          <input data-rename="${n}" value="${esc(x)}" maxlength="30" aria-label="Subcategory name">
-          <span class="muted" style="flex:none;width:56px">${k} item${k === 1 ? '' : 's'}</span>
-          <button class="btn danger" style="flex:none;padding:10px 12px" data-delsub="${n}" aria-label="Delete ${esc(x)}">✕</button></div>`;
-      }).join('') || '<p class="muted">None yet.</p>'}
-      <label>Add a subcategory</label>
-      <div class="row"><input id="newSubIn" maxlength="30" placeholder="e.g. Blouses"><button class="btn primary" id="addSub" style="flex:none">Add</button></div>
-      <div class="stack"><button class="btn" data-act="close">Done</button></div>`);
-    sheet.querySelectorAll('[data-rename]').forEach(inp => inp.onchange = async () => {
-      const n = +inp.dataset.rename, old = subs[n], nv = inp.value.trim();
-      if (!nv || nv === old) return draw();
-      if (subs.some((x, j) => j !== n && x.toLowerCase() === nv.toLowerCase())) { toast('That already exists'); return draw(); }
-      subs[n] = nv; saveSubs();
-      for (const i of state.items.filter(i => i.category === c && i.sub === old)) { i.sub = nv; await db.put('items', i); }
+  manageList({
+    title: `${c} subcategories`, blurb: `Rename, remove or add the types within ${c}.`, example: 'e.g. Blouses',
+    list: () => SUBS[c] || (SUBS[c] = []),
+    countOf: x => state.items.filter(i => i.category === c && i.subs.includes(x)).length,
+    confirmDelete: (x, k) => `"${x}" will be removed from ${k} item${k === 1 ? '' : 's'}. Continue?`,
+    add: v => { (SUBS[c] || (SUBS[c] = [])).push(v); saveSubs(); },
+    rename: async (old, nv) => {
+      const l = SUBS[c]; l[l.indexOf(old)] = nv; saveSubs();
+      for (const i of state.items.filter(i => i.category === c && i.subs.includes(old))) { i.subs = i.subs.map(s => s === old ? nv : s); await db.put('items', i); }
       if (state.sub === old) state.sub = nv;
-      await load(); render(); draw();
-    });
-    sheet.querySelectorAll('[data-delsub]').forEach(b => b.onclick = async () => {
-      const x = subs[+b.dataset.delsub], mine = state.items.filter(i => i.category === c && i.sub === x);
-      if (mine.length && !confirm(`${mine.length} item${mine.length === 1 ? '' : 's'} in "${x}" will become Unsorted. Continue?`)) return;
-      subs.splice(+b.dataset.delsub, 1); saveSubs();
-      for (const i of mine) { i.sub = ''; await db.put('items', i); }
+    },
+    remove: async x => {
+      SUBS[c] = SUBS[c].filter(s => s !== x); saveSubs();
+      for (const i of state.items.filter(i => i.category === c && i.subs.includes(x))) { i.subs = i.subs.filter(s => s !== x); await db.put('items', i); }
       if (state.sub === x) state.sub = 'All';
-      await load(); render(); draw();
-    });
-    const add = () => {
-      const v = $('#newSubIn').value.trim(); if (!v) return;
-      if (subs.some(x => x.toLowerCase() === v.toLowerCase())) return toast('That already exists');
-      subs.push(v); saveSubs(); render(); draw();
-    };
-    $('#addSub').onclick = add;
-    $('#newSubIn').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
-  };
-  draw();
+    },
+  });
+}
+
+function manageColls() {
+  manageList({
+    title: 'Collections', blurb: 'Sections that cut across categories, like Going out, Work or Holiday. An item can be in several.', example: 'e.g. Work',
+    list: () => allColls(),
+    countOf: x => state.items.filter(i => i.tags.includes(x)).length,
+    confirmDelete: (x, k) => `"${x}" will be removed from ${k} item${k === 1 ? '' : 's'}. Your items stay in their categories. Continue?`,
+    add: v => { COLLS.push(v); saveColls(); },
+    rename: async (old, nv) => {
+      COLLS = COLLS.map(x => x === old ? nv : x); saveColls();
+      for (const i of state.items.filter(i => i.tags.includes(old))) { i.tags = i.tags.map(t => t === old ? nv : t); await db.put('items', i); }
+      if (state.cat === 'coll:' + old) state.cat = 'coll:' + nv;
+    },
+    remove: async x => {
+      COLLS = COLLS.filter(c => c !== x); saveColls();
+      for (const i of state.items.filter(i => i.tags.includes(x))) { i.tags = i.tags.filter(t => t !== x); await db.put('items', i); }
+      if (state.cat === 'coll:' + x) { state.cat = null; state.sub = 'All'; }
+    },
+  });
 }
 
 function manageCats() {
@@ -284,7 +341,7 @@ function manageCats() {
       CATS.splice(+b.dataset.delcat, 1);
       if (k) {
         if (!CATS.includes('Other')) CATS.push('Other');
-        for (const i of state.items.filter(i => i.category === c)) { i.category = 'Other'; i.sub = ''; await db.put('items', i); }
+        for (const i of state.items.filter(i => i.category === c)) { i.category = 'Other'; i.subs = []; await db.put('items', i); }
       }
       delete SUBS[c]; saveSubs(); saveCats(); if (state.cat === c) { state.cat = null; state.sub = 'All'; }
       await load(); render(); draw();
@@ -307,9 +364,9 @@ function itemDetail(id) {
   openSheet(`
     ${i.photo ? `<img class="hero" src="${i.photo}" alt="">` : ''}
     <h2 style="margin-top:12px">${esc(i.name)}</h2>
-    <div class="muted">${esc(i.category)}${i.sub ? ' › ' + esc(i.sub) : ''}</div>
+    <div class="muted">${esc(i.category)}${i.subs.length ? ' › ' + esc(i.subs.join(', ')) : ''}</div>
     <dl class="kv">
-      ${[['Brand', i.brand], ['Colour', i.color], ['Size', i.size], ['Season', i.season],
+      ${[['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size], ['Season', i.season],
          ['Price', i.price ? money(i.price) : ''], ['Bought', fmtDate(i.purchased)],
          ['Worn', `${wearCount(i)} time${wearCount(i) === 1 ? '' : 's'}${lw ? ' · last ' + fmtDate(lw) : ''}`],
          ['Cost per wear', cpw ? money(cpw) : ''], ['Notes', i.notes]]
@@ -342,9 +399,10 @@ function itemForm(id, preset = {}) {
         <div><label>Category</label><select name="category" id="catSel">${opts(allCats(), i.category)}</select></div>
         <div><label>Season</label><select name="season">${opts(SEASONS, i.season)}</select></div>
       </div>
-      <label>Subcategory</label>
-      <select name="sub" id="subSel"></select>
-      <input name="newSub" id="newSub" maxlength="30" placeholder="New subcategory name" hidden style="margin-top:8px">
+      <label>Subcategories <span class="muted">(pick any)</span></label>
+      <div id="subPick"></div>
+      <label>Collections <span class="muted">(e.g. Going out)</span></label>
+      <div id="collPick"></div>
       <div class="row">
         <div><label>Brand</label><input name="brand" value="${esc(i.brand)}"></div>
         <div><label>Colour</label><input name="color" value="${esc(i.color)}"></div>
@@ -361,14 +419,31 @@ function itemForm(id, preset = {}) {
         ${id ? `<button class="btn danger" type="button" data-act="delete" data-id="${id}">Delete item</button>` : ''}
       </div>
     </form>`);
-  const fillSubs = cur => {
-    const cat = $('#catSel').value;
-    $('#subSel').innerHTML = `<option value="">None</option>` + allSubs(cat, cur).map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('') + `<option value="${NONE}">＋ New subcategory…</option>`;
-    $('#newSub').hidden = true;
+  const picker = (el, options, sel, onAdd) => {
+    el.innerHTML = `<div class="chips wrap">${options.map(o => `<button type="button" class="chip ${sel.has(o) ? 'on' : ''}" data-t="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+      <div class="row" style="margin-top:4px"><input placeholder="Add new…" maxlength="30"><button type="button" class="btn" style="flex:none;padding:8px 14px" data-addnew>Add</button></div>`;
+    const inp = el.querySelector('input');
+    const add = () => { const v = inp.value.trim(); if (v) onAdd(v); };
+    el.onclick = e => {
+      const t = e.target.closest('[data-t]'); if (t) { const k = t.dataset.t; sel.has(k) ? sel.delete(k) : sel.add(k); t.classList.toggle('on'); return; }
+      if (e.target.closest('[data-addnew]')) add();
+    };
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   };
-  fillSubs(i.sub || '');
-  $('#catSel').onchange = () => fillSubs('');
-  $('#subSel').onchange = e => { const nw = e.target.value === NONE; $('#newSub').hidden = !nw; if (nw) $('#newSub').focus(); };
+  let selSubs = new Set(i.subs || []), selColls = new Set(i.tags || []);
+  const drawSubs = () => picker($('#subPick'), allSubs($('#catSel').value, [...selSubs]), selSubs, name => {
+    const c = $('#catSel').value, l = SUBS[c] || (SUBS[c] = []);
+    const ex = l.find(x => x.toLowerCase() === name.toLowerCase()) || name;
+    if (!l.includes(ex)) { l.push(ex); saveSubs(); }
+    selSubs.add(ex); drawSubs();
+  });
+  const drawColls = () => picker($('#collPick'), allColls().concat([...selColls].filter(x => !allColls().includes(x))), selColls, name => {
+    const ex = allColls().find(x => x.toLowerCase() === name.toLowerCase()) || name;
+    if (!COLLS.includes(ex)) { COLLS.push(ex); saveColls(); }
+    selColls.add(ex); drawColls();
+  });
+  drawSubs(); drawColls();
+  $('#catSel').onchange = () => { selSubs = new Set(); drawSubs(); };
   let photo = i.photo || null;
   $('#photo').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -386,16 +461,8 @@ function itemForm(id, preset = {}) {
       brand: f.get('brand').trim(), color: f.get('color').trim(), size: f.get('size').trim(),
       price: f.get('price') === '' ? null : Math.max(0, parseFloat(f.get('price')) || 0),
       purchased: f.get('purchased') || '', notes: f.get('notes').trim(), photo,
-      sub: f.get('sub') === NONE ? '' : f.get('sub'),
+      subs: [...selSubs], tags: [...selColls],
     };
-    if (f.get('sub') === NONE) {
-      const nm = (f.get('newSub') || '').trim();
-      if (nm) {
-        const list = SUBS[item.category] || (SUBS[item.category] = []);
-        item.sub = list.find(x => x.toLowerCase() === nm.toLowerCase()) || nm;
-        if (!list.includes(item.sub)) { list.push(item.sub); saveSubs(); }
-      }
-    }
     if (!item.name) return;
     await db.put('items', item); await load(); closeSheet(); render(); toast('Saved');
   };
@@ -449,7 +516,7 @@ async function logWear(i) {
 
 /* ---------- backup ---------- */
 async function exportBackup() {
-  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, items: state.items, outfits: state.outfits };
+  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, collections: COLLS, items: state.items, outfits: state.outfits };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `wardrobe-backup-${today()}.json`; a.click();
@@ -462,6 +529,7 @@ async function importBackup(file) {
   if (!confirm(`Replace everything with this backup (${data.items.length} items, ${(data.outfits || []).length} outfits)?`)) return;
   if (Array.isArray(data.categories) && data.categories.length) { CATS = data.categories.map(String); saveCats(); }
   if (data.subcategories && typeof data.subcategories === 'object') { SUBS = data.subcategories; saveSubs(); }
+  if (Array.isArray(data.collections)) { COLLS = data.collections.map(String); saveColls(); }
   await db.clear('items'); await db.clear('outfits');
   for (const i of data.items) if (i && i.id) await db.put('items', i);
   for (const o of data.outfits || []) if (o && o.id) await db.put('outfits', o);
@@ -473,7 +541,7 @@ document.addEventListener('click', async e => {
   const t = e.target;
   const tab = t.closest('[data-tab]');
   if (tab) { state.tab = tab.dataset.tab; if (state.tab === 'wardrobe') { state.cat = null; state.sub = 'All'; state.q = ''; } render(); window.scrollTo(0, 0); return; }
-  if (t.closest('#fab')) { state.tab === 'outfits' ? outfitForm() : itemForm(null, state.tab === 'wardrobe' && state.cat && state.cat !== ALL ? { category: state.cat, sub: state.sub !== 'All' && state.sub !== NONE ? state.sub : '' } : {}); return; }
+  if (t.closest('#fab')) { state.tab === 'outfits' ? outfitForm() : itemForm(null, presetForView()); return; }
   const oc = t.closest('[data-opencat]'); if (oc) { openCat(oc.dataset.opencat); return; }
   const sb = t.closest('[data-sub]'); if (sb) { state.sub = sb.dataset.sub; render(); return; }
   const card = t.closest('[data-item]'); if (card && !t.closest('[data-pick]')) { itemDetail(card.dataset.item); return; }
@@ -492,6 +560,7 @@ document.addEventListener('click', async e => {
     if (a === 'close') closeSheet();
     if (a === 'cats') manageCats();
     if (a === 'subs') manageSubs();
+    if (a === 'colls') manageColls();
     if (a === 'back') { history.state && history.state.cat ? history.back() : goHome(); }
     if (a === 'edit') itemForm(id);
     if (a === 'wear') { const ok = await logWear(itemById(id)); await load(); render(); itemDetail(id); toast(ok ? 'Logged for today' : 'Already logged today'); }
@@ -514,6 +583,11 @@ document.addEventListener('change', e => {
 });
 
 /* ---------- navigation ---------- */
+function presetForView() {
+  if (state.tab !== 'wardrobe' || !state.cat || state.cat === ALL) return {};
+  if (isColl()) return { tags: [collName()], ...(state.sub !== 'All' ? { category: state.sub } : {}) };
+  return { category: state.cat, subs: state.sub !== 'All' && state.sub !== NONE ? [state.sub] : [] };
+}
 function openCat(c) {
   state.cat = c; state.sub = 'All'; state.q = '';
   try { history.pushState({ cat: c }, ''); } catch {}

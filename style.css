@@ -97,3 +97,4 @@ h3.sec{margin:20px 0 8px;font-size:1rem}
 .back{background:none;border:0;color:var(--accent);font-weight:600;padding:6px 0 2px;font-size:1rem;cursor:pointer}
 .chip small{opacity:.65;margin-left:2px}
 [hidden]{display:none!important}
+.chips.wrap{flex-wrap:wrap;overflow:visible;padding-bottom:6px}
