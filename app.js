@@ -20,6 +20,10 @@ let COLLS = (() => {
   try { const x = JSON.parse(localStorage.getItem('wardrobe.colls')); if (Array.isArray(x)) return x; } catch {}
   return ['Going out'];
 })();
+let LOCS = (() => { try { const x = JSON.parse(localStorage.getItem('wardrobe.locs')); if (Array.isArray(x)) return x; } catch {} return ['Bedroom', 'Dressing room']; })();
+let LOCSUBS = (() => { try { const x = JSON.parse(localStorage.getItem('wardrobe.locsubs')); if (x && typeof x === 'object' && !Array.isArray(x)) return x; } catch {} return { 'Dressing room': ['Work rail', 'Spare rail', 'Wardrobe'] }; })();
+const saveLocs = () => { try { localStorage.setItem('wardrobe.locs', JSON.stringify(LOCS)); } catch {} };
+const saveLocSubs = () => { try { localStorage.setItem('wardrobe.locsubs', JSON.stringify(LOCSUBS)); } catch {} };
 const saveColls = () => { try { localStorage.setItem('wardrobe.colls', JSON.stringify(COLLS)); } catch {} };
 const COAT = '<svg viewBox="3 4 58 60" width="1.15em" height="1.2em" aria-hidden="true" style="display:block"><path d="M22 6 13 11 5 49l9 3 4-21-5 32h38l-5-32 4 21 9-3-8-38-9-5Z" fill="#d2a97e"/><path d="M22 6l10 36-10 4-7-26Zm20 0L32 42l10 4 7-26Z" fill="#b58a60"/><path d="M24 6l8 24 8-24Z" fill="#f6ece1"/><path d="M32 42v20" stroke="#a37b55" stroke-width="1.5"/><path d="M17 36h30" stroke="#a37b55" stroke-width="2.5" stroke-linecap="round"/><circle cx="28.5" cy="48" r="1.8" fill="#6b4f35"/><circle cx="28.5" cy="55" r="1.8" fill="#6b4f35"/></svg>';
 const ICONS = { Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: COAT, Shoes: '👟', Bags: '👜', Accessories: '🧣', Jewellery: '💍', Activewear: '🩳', Other: '🏷️' };
@@ -58,7 +62,7 @@ const db = (() => {
 
 /* ---------- state ---------- */
 const ALL = '__all__', NONE = '__none__';
-const state = { items: [], outfits: [], bodies: [], tab: 'wardrobe', q: '', cat: null, sub: 'All' };
+const state = { items: [], outfits: [], bodies: [], tab: 'wardrobe', q: '', cat: null, sub: 'All', fcat: 'All' };
 const itemById = id => state.items.find(i => i.id === id);
 
 async function load() {
@@ -69,12 +73,16 @@ async function load() {
     if (!Array.isArray(i.subs)) i.subs = i.sub ? [i.sub] : [];
     delete i.sub;
     if (!Array.isArray(i.tags)) i.tags = [];
+    if (typeof i.loc !== 'string') i.loc = '';
+    if (typeof i.locSub !== 'string') i.locSub = '';
     if (!Array.isArray(i.photos)) i.photos = i.photo ? [i.photo] : [];
     delete i.photo;
   }
 }
 const isColl = () => typeof state.cat === 'string' && state.cat.startsWith('coll:');
 const collName = () => state.cat.slice(5);
+const isLoc = () => typeof state.cat === 'string' && state.cat.startsWith('loc:');
+const locName = () => state.cat.slice(4);
 
 /* ---------- derived numbers ---------- */
 
@@ -143,7 +151,7 @@ sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 /* ---------- views ---------- */
 function render() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
-  $('#title').textContent = state.tab === 'wardrobe' ? (state.cat === ALL ? 'All items' : isColl() ? collName() : state.cat || 'Wardrobe') : { outfits: 'Outfits', stats: 'Insights' }[state.tab];
+  $('#title').textContent = state.tab === 'wardrobe' ? (state.cat === ALL ? 'All items' : isColl() ? collName() : isLoc() ? locName() : state.cat || 'Wardrobe') : { outfits: 'Outfits', stats: 'Insights' }[state.tab];
   const n = state.cat ? catItems().length : state.items.length;
   $('#count').textContent = state.tab === 'wardrobe' ? `${n} item${n === 1 ? '' : 's'}` : '';
   $('#fab').classList.toggle('hide', state.tab === 'stats');
@@ -153,14 +161,20 @@ function render() {
   else v.innerHTML = statsView();
 }
 
-const matches = (i, q) => !q || [i.name, i.brand, i.color, i.category, i.subs.join(' '), i.tags.join(' '), i.size, i.notes].join(' ').toLowerCase().includes(q);
-const catItems = () => state.cat === ALL ? state.items : isColl() ? state.items.filter(i => i.tags.includes(collName())) : state.items.filter(i => i.category === state.cat);
+// every word must appear somewhere (name, colour, type, location, notes…); plurals and hyphens are forgiven
+const flat = t => String(t || '').toLowerCase().replace(/[-_]/g, ' ');
+const matches = (i, q) => {
+  if (!q) return true;
+  const hay = flat([i.name, i.color, i.brand, i.category, i.subs.join(' '), i.tags.join(' '), i.loc, i.locSub, i.size, i.notes].join(' '));
+  return flat(q).split(/[\s,]+/).filter(Boolean).every(w => hay.includes(w) || (w.length > 3 && w.endsWith('s') && hay.includes(w.slice(0, -1))));
+};
+const catItems = () => state.cat === ALL ? state.items : isColl() ? state.items.filter(i => i.tags.includes(collName())) : isLoc() ? state.items.filter(i => i.loc === locName()) : state.items.filter(i => i.category === state.cat);
 
+// pictures only: the name shows when you open an item (or here, if it has no photo yet)
 const itemCard = i => `
-  <button class="card" data-item="${i.id}">
+  <button class="card pic" data-item="${i.id}" title="${esc(i.name)}" aria-label="${esc(i.name)}">
     <div class="ph">${thumb(i)}</div>
-    <div class="meta"><div class="nm">${esc(i.name)}</div>
-    <div class="sub">${esc([i.subs.join(', '), i.brand, i.color].filter(Boolean).join(' · ') || i.category)}</div></div>
+    ${i.photos[0] ? '' : `<div class="meta"><div class="nm">${esc(i.name)}</div></div>`}
   </button>`;
 const searchBox = ph => `<input class="search" id="q" type="search" placeholder="${ph}" value="${esc(state.q)}">`;
 
@@ -168,38 +182,50 @@ function homeView() {
   const q = state.q.trim().toLowerCase();
   if (q) {
     const list = state.items.filter(i => matches(i, q));
-    return searchBox('Search all your clothes…') + (list.length ? `<div class="grid">${list.map(itemCard).join('')}</div>` : `<div class="empty">Nothing matches.</div>`);
+    return searchBox('Search all your clothes…') + (list.length ? `<div class="grid pics">${list.map(itemCard).join('')}</div>` : `<div class="empty">Nothing matches.</div>`);
   }
   const tile = (key, icon, name, n) => `<button class="cat-tile" data-opencat="${esc(key)}"><span class="ic">${icon}</span><b>${esc(name)}</b><span class="muted">${n} item${n === 1 ? '' : 's'}</span></button>`;
   const tiles = tile(ALL, '🗂️', 'All items', state.items.length)
     + allCats().map(c => tile(c, iconFor(c), c, state.items.filter(i => i.category === c).length)).join('');
+  const locIcon = n => /bed/i.test(n) ? '🛏️' : /dress|wardrobe|closet|walk/i.test(n) ? '🪞' : '📍';
+  const locs = allLocs().map(c => tile('loc:' + c, locIcon(c), c, state.items.filter(i => i.loc === c).length)).join('');
   const colls = allColls().map(c => tile('coll:' + c, '✨', c, state.items.filter(i => i.tags.includes(c)).length)).join('');
   return `${searchBox('Search all your clothes…')}
     <div class="cat-grid">${tiles}</div>
+    ${locs ? `<h3 class="sec">Locations</h3><div class="cat-grid">${locs}</div>` : ''}
     ${colls ? `<h3 class="sec">Collections</h3><div class="cat-grid">${colls}</div>` : ''}
     ${state.items.length ? '' : '<p class="muted" style="text-align:center;margin-top:20px">Open a category and tap + to add your first piece.</p>'}
-    <div class="row" style="margin-top:18px"><button class="btn" data-act="cats">⚙ Categories</button><button class="btn" data-act="colls">⚙ Collections</button></div>`;
+    <div class="row" style="margin-top:18px;flex-wrap:wrap"><button class="btn" style="min-width:45%" data-act="cats">⚙ Categories</button><button class="btn" style="min-width:45%" data-act="locs">⚙ Locations</button><button class="btn" style="min-width:45%" data-act="colls">⚙ Collections</button></div>`;
 }
 
 function catView() {
-  const c = state.cat, all = c === ALL, coll = isColl(), q = state.q.trim().toLowerCase();
+  const c = state.cat, all = c === ALL, coll = isColl(), loc = isLoc(), q = state.q.trim().toLowerCase();
   const inCat = catItems();
   const chip = (key, label, n) => `<button class="chip ${state.sub === key ? 'on' : ''}" data-sub="${esc(key)}">${esc(label)} <small>${n}</small></button>`;
-  let chips = '';
+  const fchip = (key, label, n) => `<button class="chip ${state.fcat === key ? 'on' : ''}" data-fcat="${esc(key)}">${esc(label)} <small>${n}</small></button>`;
+  let chips = '', pass = () => true;
   if (coll) {
     const cats = allCats().filter(x => inCat.some(i => i.category === x));
     chips = `<div class="chips">${chip('All', 'All', inCat.length)}${cats.map(x => chip(x, x, inCat.filter(i => i.category === x).length)).join('')}</div>`;
+    pass = i => state.sub === 'All' || i.category === state.sub;
+  } else if (loc) {
+    const subs = allLocSubs(locName()), unsorted = inCat.filter(i => !i.locSub).length;
+    const cats = allCats().filter(x => inCat.some(i => i.category === x));
+    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.locSub === s).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="locsubs">⚙ Sections</button></div>`
+      + (cats.length > 1 ? `<div class="chips">${fchip('All', 'All types', inCat.length)}${cats.map(x => fchip(x, x, inCat.filter(i => i.category === x).length)).join('')}</div>` : '');
+    pass = i => (state.sub === 'All' || (state.sub === NONE ? !i.locSub : i.locSub === state.sub)) && (state.fcat === 'All' || i.category === state.fcat);
   } else if (!all) {
     const subs = allSubs(c), unsorted = inCat.filter(i => !i.subs.length).length;
     chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.subs.includes(s)).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="subs">⚙ Subcategories</button></div>`;
+    pass = i => state.sub === 'All' || (state.sub === NONE ? !i.subs.length : i.subs.includes(state.sub));
   }
-  const pass = i => all || state.sub === 'All' || (coll ? i.category === state.sub : state.sub === NONE ? !i.subs.length : i.subs.includes(state.sub));
   const list = inCat.filter(i => pass(i) && matches(i, q));
-  const none = inCat.length ? 'Nothing matches.' : all ? 'No items yet.' : coll ? 'Nothing here yet.<br>Tap + to add a piece, or add existing items<br>from their edit screen.' : 'No items here yet.<br>Tap + to add one.';
+  const none = inCat.length ? 'Nothing matches.' : all ? 'No items yet.' : coll ? 'Nothing here yet.<br>Tap + to add a piece, or add existing items<br>from their edit screen.' : loc ? 'Nothing stored here yet.<br>Tap + to add a piece, or set its location<br>from its edit screen.' : 'No items here yet.<br>Tap + to add one.';
+  const ph = all ? 'Search all items…' : coll ? `Search ${collName()}…` : loc ? `Search ${locName()}…` : `Search ${c}, e.g. black scoop neck`;
   return `<button class="back" data-act="back">‹ Wardrobe</button>
-    ${searchBox(all ? 'Search all items…' : `Search ${esc(coll ? collName() : c)}…`)}
+    ${searchBox(esc(ph))}
     ${chips}
-    ${list.length ? `<div class="grid">${list.map(itemCard).join('')}</div>` : `<div class="empty">${none}</div>`}`;
+    ${list.length ? `<div class="grid pics">${list.map(itemCard).join('')}</div>` : `<div class="empty">${none}</div>`}`;
 }
 
 function outfitsView() {
@@ -238,6 +264,9 @@ function statsView() {
 const backupBlock = () => `
   <h3 class="sec">Categories</h3>
   <div class="row"><button class="btn" data-act="cats">Manage categories</button></div>
+  <h3 class="sec">Photos</h3>
+  <p class="muted">Cut the background out of photos you added earlier. Needs internet, and the first photo downloads a model (about 40 MB).</p>
+  <div class="row"><button class="btn" data-act="bulkcut">✂ Remove backgrounds from existing photos</button></div>
   <h3 class="sec">Backup</h3>
   <p class="muted">Your data is stored only in this browser. Export a backup now and then, especially before clearing browser data or switching phones.</p>
   <div class="row"><button class="btn" id="export">Export backup</button><button class="btn" id="import">Import backup</button></div>
@@ -250,6 +279,8 @@ const allCats = () => [...CATS, ...state.items.map(i => i.category).filter(c => 
 
 const allSubs = (c, extra) => [...(SUBS[c] || []), ...state.items.filter(i => i.category === c).flatMap(i => i.subs), ...(extra || [])]
   .filter((x, n, a) => x && a.indexOf(x) === n);
+const allLocs = () => [...LOCS, ...state.items.map(i => i.loc)].filter((x, n, a) => x && a.indexOf(x) === n);
+const allLocSubs = (loc, extra) => [...(LOCSUBS[loc] || []), ...state.items.filter(i => i.loc === loc).map(i => i.locSub), ...(extra || [])].filter((x, n, a) => x && a.indexOf(x) === n);
 const allColls = () => [...COLLS, ...state.items.flatMap(i => i.tags)].filter((x, n, a) => x && a.indexOf(x) === n);
 
 // generic rename / delete / add sheet used for subcategories and collections
@@ -307,6 +338,48 @@ function manageSubs() {
     remove: async x => {
       SUBS[c] = SUBS[c].filter(s => s !== x); saveSubs();
       for (const i of state.items.filter(i => i.category === c && i.subs.includes(x))) { i.subs = i.subs.filter(s => s !== x); await db.put('items', i); }
+      if (state.sub === x) state.sub = 'All';
+    },
+  });
+}
+
+function manageLocs() {
+  manageList({
+    title: 'Locations', blurb: 'Where your clothes are kept, like Bedroom or Dressing room.', example: 'e.g. Spare room',
+    list: () => allLocs(),
+    countOf: x => state.items.filter(i => i.loc === x).length,
+    confirmDelete: (x, k) => `${k} item${k === 1 ? '' : 's'} will have no location. Your items are not deleted. Continue?`,
+    add: v => { LOCS.push(v); saveLocs(); },
+    rename: async (old, nv) => {
+      LOCS = LOCS.includes(old) ? LOCS.map(x => x === old ? nv : x) : [...LOCS, nv]; saveLocs();
+      if (LOCSUBS[old]) { LOCSUBS[nv] = LOCSUBS[old]; delete LOCSUBS[old]; saveLocSubs(); }
+      for (const i of state.items.filter(i => i.loc === old)) { i.loc = nv; await db.put('items', i); }
+      if (state.cat === 'loc:' + old) state.cat = 'loc:' + nv;
+    },
+    remove: async x => {
+      LOCS = LOCS.filter(c => c !== x); delete LOCSUBS[x]; saveLocs(); saveLocSubs();
+      for (const i of state.items.filter(i => i.loc === x)) { i.loc = ''; i.locSub = ''; await db.put('items', i); }
+      if (state.cat === 'loc:' + x) { state.cat = null; state.sub = 'All'; }
+    },
+  });
+}
+
+function manageLocSubs() {
+  const loc = locName();
+  manageList({
+    title: `${loc} sections`, blurb: `Rails, shelves or drawers within ${loc}.`, example: 'e.g. Shoe rack',
+    list: () => LOCSUBS[loc] || (LOCSUBS[loc] = []),
+    countOf: x => state.items.filter(i => i.loc === loc && i.locSub === x).length,
+    confirmDelete: (x, k) => `${k} item${k === 1 ? '' : 's'} will become Unsorted within ${loc}. Continue?`,
+    add: v => { (LOCSUBS[loc] || (LOCSUBS[loc] = [])).push(v); saveLocSubs(); },
+    rename: async (old, nv) => {
+      const l = LOCSUBS[loc]; l[l.indexOf(old)] = nv; saveLocSubs();
+      for (const i of state.items.filter(i => i.loc === loc && i.locSub === old)) { i.locSub = nv; await db.put('items', i); }
+      if (state.sub === old) state.sub = nv;
+    },
+    remove: async x => {
+      LOCSUBS[loc] = LOCSUBS[loc].filter(s => s !== x); saveLocSubs();
+      for (const i of state.items.filter(i => i.loc === loc && i.locSub === x)) { i.locSub = ''; await db.put('items', i); }
       if (state.sub === x) state.sub = 'All';
     },
   });
@@ -390,7 +463,7 @@ function itemDetail(id) {
     <h2 style="margin-top:12px">${esc(i.name)}</h2>
     <div class="muted">${esc(i.category)}${i.subs.length ? ' › ' + esc(i.subs.join(', ')) : ''}</div>
     <dl class="kv">
-      ${[['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size],
+      ${[['Location', i.loc ? i.loc + (i.locSub ? ' › ' + i.locSub : '') : ''], ['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size],
          ['Notes', i.notes]]
         .filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}
     </dl>
@@ -425,6 +498,9 @@ function itemForm(id, preset = {}) {
       <div id="subPick"></div>
       <label>Collections <span class="muted">(e.g. Going out)</span></label>
       <div id="collPick"></div>
+      <label>Location <span class="muted">(where it's kept)</span></label>
+      <div id="locPick"></div>
+      <div id="locSubWrap" hidden><label>Section</label><div id="locSubPick"></div></div>
       <div class="row">
         <div><label>Brand</label><input name="brand" value="${esc(i.brand)}"></div>
         <div><label>Colour</label><input name="color" value="${esc(i.color)}"></div>
@@ -439,13 +515,20 @@ function itemForm(id, preset = {}) {
         ${id ? `<button class="btn danger" type="button" data-act="delete" data-id="${id}">Delete item</button>` : ''}
       </div>
     </form>`);
-  const picker = (el, options, sel, onAdd) => {
+  const picker = (el, options, sel, onAdd, opt = {}) => {
     el.innerHTML = `<div class="chips wrap">${options.map(o => `<button type="button" class="chip ${sel.has(o) ? 'on' : ''}" data-t="${esc(o)}">${esc(o)}</button>`).join('')}</div>
       <div class="row" style="margin-top:4px"><input placeholder="Add new…" maxlength="30"><button type="button" class="btn" style="flex:none;padding:8px 14px" data-addnew>Add</button></div>`;
     const inp = el.querySelector('input');
     const add = () => { const v = inp.value.trim(); if (v) onAdd(v); };
     el.onclick = e => {
-      const t = e.target.closest('[data-t]'); if (t) { const k = t.dataset.t; sel.has(k) ? sel.delete(k) : sel.add(k); t.classList.toggle('on'); return; }
+      const t = e.target.closest('[data-t]');
+      if (t) {
+        const k = t.dataset.t;
+        if (opt.single) { const was = sel.has(k); sel.clear(); if (!was) sel.add(k); el.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', sel.has(b.dataset.t))); }
+        else { sel.has(k) ? sel.delete(k) : sel.add(k); t.classList.toggle('on'); }
+        if (opt.onChange) opt.onChange();
+        return;
+      }
       if (e.target.closest('[data-addnew]')) add();
     };
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
@@ -462,7 +545,21 @@ function itemForm(id, preset = {}) {
     if (!COLLS.includes(ex)) { COLLS.push(ex); saveColls(); }
     selColls.add(ex); drawColls();
   });
-  drawSubs(); drawColls();
+  let selLoc = new Set(i.loc ? [i.loc] : []), selLocSub = new Set(i.locSub ? [i.locSub] : []);
+  const drawLocSub = () => {
+    const loc = [...selLoc][0]; $('#locSubWrap').hidden = !loc; if (!loc) return;
+    picker($('#locSubPick'), allLocSubs(loc, [...selLocSub]), selLocSub, name => {
+      const l = LOCSUBS[loc] || (LOCSUBS[loc] = []), ex = l.find(x => x.toLowerCase() === name.toLowerCase()) || name;
+      if (!l.includes(ex)) { l.push(ex); saveLocSubs(); }
+      selLocSub.clear(); selLocSub.add(ex); drawLocSub();
+    }, { single: true });
+  };
+  const drawLoc = () => picker($('#locPick'), allLocs().concat([...selLoc].filter(x => !allLocs().includes(x))), selLoc, name => {
+    const ex = allLocs().find(x => x.toLowerCase() === name.toLowerCase()) || name;
+    if (!LOCS.includes(ex)) { LOCS.push(ex); saveLocs(); }
+    selLoc.clear(); selLoc.add(ex); selLocSub.clear(); drawLoc(); drawLocSub();
+  }, { single: true, onChange: () => { selLocSub.clear(); drawLocSub(); } });
+  drawSubs(); drawColls(); drawLoc(); drawLocSub();
   $('#catSel').onchange = () => { selSubs = new Set(); drawSubs(); };
   let photos = [...(i.photos || [])];
   const MAXP = 8;
@@ -516,7 +613,7 @@ function itemForm(id, preset = {}) {
       name: f.get('name').trim(), category: f.get('category'),
       brand: f.get('brand').trim(), color: f.get('color').trim(), size: f.get('size').trim(),
       notes: f.get('notes').trim(), photos,
-      subs: [...selSubs], tags: [...selColls],
+      subs: [...selSubs], tags: [...selColls], loc: [...selLoc][0] || '', locSub: [...selLocSub][0] || '',
     };
     if (!item.name) return;
     await db.put('items', item); await load(); closeSheet(); render(); toast('Saved');
@@ -530,9 +627,8 @@ function outfitForm(id) {
   const picked = new Set(o?.itemIds || []);
   const draw = () => {
     $('#pick').innerHTML = state.items.map(i => `
-      <button type="button" class="card ${picked.has(i.id) ? 'sel' : ''}" data-pick="${i.id}">
+      <button type="button" class="card pic ${picked.has(i.id) ? 'sel' : ''}" data-pick="${i.id}" title="${esc(i.name)}" aria-label="${esc(i.name)}">
         <div class="ph">${thumb(i)}</div>
-        <div class="meta"><div class="nm">${esc(i.name)}</div></div>
         ${picked.has(i.id) ? '<span class="tick">✓</span>' : ''}
       </button>`).join('');
     $('#pickCount').textContent = `${picked.size} selected`;
@@ -564,7 +660,7 @@ function outfitForm(id) {
 
 /* ---------- backup ---------- */
 async function exportBackup() {
-  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, collections: COLLS, items: state.items, outfits: state.outfits, bodies: state.bodies };
+  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, collections: COLLS, locations: LOCS, locsubs: LOCSUBS, items: state.items, outfits: state.outfits, bodies: state.bodies };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `wardrobe-backup-${today()}.json`; a.click();
@@ -578,6 +674,8 @@ async function importBackup(file) {
   if (Array.isArray(data.categories) && data.categories.length) { CATS = data.categories.map(String); saveCats(); }
   if (data.subcategories && typeof data.subcategories === 'object') { SUBS = data.subcategories; saveSubs(); }
   if (Array.isArray(data.collections)) { COLLS = data.collections.map(String); saveColls(); }
+  if (Array.isArray(data.locations)) { LOCS = data.locations.map(String); saveLocs(); }
+  if (data.locsubs && typeof data.locsubs === 'object') { LOCSUBS = data.locsubs; saveLocSubs(); }
   await db.clear('items'); await db.clear('outfits'); await db.clear('bodies');
   for (const b of data.bodies || []) if (b && b.id) await db.put('bodies', b);
   for (const i of data.items) if (i && i.id) await db.put('items', i);
@@ -589,10 +687,11 @@ async function importBackup(file) {
 document.addEventListener('click', async e => {
   const t = e.target;
   const tab = t.closest('[data-tab]');
-  if (tab) { state.tab = tab.dataset.tab; if (state.tab === 'wardrobe') { state.cat = null; state.sub = 'All'; state.q = ''; } render(); window.scrollTo(0, 0); return; }
+  if (tab) { state.tab = tab.dataset.tab; if (state.tab === 'wardrobe') { state.cat = null; state.sub = 'All'; state.fcat = 'All'; state.q = ''; } render(); window.scrollTo(0, 0); return; }
   if (t.closest('#fab')) { state.tab === 'outfits' ? outfitForm() : itemForm(null, presetForView()); return; }
   const oc = t.closest('[data-opencat]'); if (oc) { openCat(oc.dataset.opencat); return; }
   const sb = t.closest('[data-sub]'); if (sb) { state.sub = sb.dataset.sub; render(); return; }
+  const fc = t.closest('[data-fcat]'); if (fc) { state.fcat = fc.dataset.fcat; render(); return; }
   const card = t.closest('[data-item]'); if (card && !t.closest('[data-pick]')) { itemDetail(card.dataset.item); return; }
   const tr = t.closest('[data-tryon]'); if (tr) { studio(tr.dataset.tryon); return; }
   const eo = t.closest('[data-edit-outfit]'); if (eo) { outfitForm(eo.dataset.editOutfit); return; }
@@ -603,7 +702,10 @@ document.addEventListener('click', async e => {
     if (a === 'cats') manageCats();
     if (a === 'subs') manageSubs();
     if (a === 'tryon') studio();
+    if (a === 'bulkcut') bulkCut();
     if (a === 'colls') manageColls();
+    if (a === 'locs') manageLocs();
+    if (a === 'locsubs') manageLocSubs();
     if (a === 'back') { history.state && history.state.cat ? history.back() : goHome(); }
     if (a === 'edit') itemForm(id);
     if (a === 'delete' && confirm('Delete this item? It will also be removed from any outfits.')) {
@@ -622,6 +724,46 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'importFile' && e.target.files[0]) importBackup(e.target.files[0]);
 });
+
+/* ---------- remove backgrounds from existing photos ---------- */
+async function hasAlpha(src) {
+  const im = await loadImg(src), c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 32, 32);
+  const px = [[0, 0], [31, 0], [0, 31], [31, 31]].filter(([a, b]) => x.getImageData(a, b, 1, 1).data[3] < 20).length;
+  return px >= 3;   // transparent corners = already cut out
+}
+
+async function bulkCut() {
+  openSheet('<h2>Remove backgrounds</h2><p class="muted">Checking your photos…</p>');
+  const targets = [];
+  for (const it of state.items) for (let n = 0; n < it.photos.length; n++) { try { if (!(await hasAlpha(it.photos[n]))) targets.push([it.id, n]); } catch {} }
+  if (!targets.length) { openSheet('<h2>Remove backgrounds</h2><p>Nothing to do. Every photo already has its background removed, or you have no photos yet.</p><div class="stack"><button class="btn" data-act="close">Close</button></div>'); return; }
+  openSheet(`<h2>Remove backgrounds</h2>
+    <p>${targets.length} photo${targets.length === 1 ? '' : 's'} will be processed. Each original is replaced by its cut-out, so export a backup first if you want to keep the originals.</p>
+    <p class="muted">Keep this screen open until it finishes. Roughly 10–30 seconds per photo on a phone. Each photo is saved as soon as it's done, so you can stop and carry on later.</p>
+    <div class="stack"><button class="btn" id="bcBackup">Export a backup first</button><button class="btn primary" id="bcGo">Start</button><button class="btn" data-act="close">Cancel</button></div>`);
+  $('#bcBackup').onclick = exportBackup;
+  $('#bcGo').onclick = async () => {
+    let cancel = false, ok = 0, fail = 0, lock = null;
+    openSheet(`<h2>Removing backgrounds…</h2><p id="bcMain"></p><div class="bar2"><i id="bcBar"></i></div><p class="muted" id="bcSub"></p><div class="stack"><button class="btn" id="bcStop">Stop</button></div>`);
+    $('#bcStop').onclick = () => { cancel = true; $('#bcStop').disabled = true; };
+    try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+    for (let k = 0; k < targets.length && !cancel; k++) {
+      const [id, n] = targets[k], it = itemById(id);
+      $('#bcMain').textContent = `Photo ${k + 1} of ${targets.length}`; $('#bcBar').style.width = (k / targets.length * 100) + '%'; $('#bcSub').textContent = 'Working…';
+      try { it.photos[n] = await removeBg(it.photos[n], t => { $('#bcSub').textContent = t; }); await db.put('items', it); ok++; }
+      catch (err) { console.warn(err); fail++; if (!ok && fail >= 3) break; }
+    }
+    try { lock && lock.release(); } catch {}
+    await load(); render();
+    const stoppedEarly = !cancel && !ok && fail >= 3;
+    openSheet(`<h2>${cancel ? 'Stopped' : stoppedEarly ? 'Couldn’t remove backgrounds' : 'Done'}</h2>
+      <p>${ok} photo${ok === 1 ? '' : 's'} cut out${fail ? `, ${fail} failed (kept the original)` : ''}.</p>
+      ${stoppedEarly ? '<p class="muted">The cut-out model couldn’t be downloaded. Check your internet connection and try again.</p>' : ''}
+      ${cancel && ok < targets.length ? '<p class="muted">Run it again any time. Photos already done are skipped.</p>' : ''}
+      <div class="stack"><button class="btn primary" data-act="close">Close</button></div>`);
+  };
+}
 
 /* ---------- try-on studio ---------- */
 function placeFor(cat) {
@@ -772,14 +914,15 @@ function studio(outfitId) {
 function presetForView() {
   if (state.tab !== 'wardrobe' || !state.cat || state.cat === ALL) return {};
   if (isColl()) return { tags: [collName()], ...(state.sub !== 'All' ? { category: state.sub } : {}) };
+  if (isLoc()) return { loc: locName(), locSub: state.sub !== 'All' && state.sub !== NONE ? state.sub : '', ...(state.fcat !== 'All' ? { category: state.fcat } : {}) };
   return { category: state.cat, subs: state.sub !== 'All' && state.sub !== NONE ? [state.sub] : [] };
 }
 function openCat(c) {
-  state.cat = c; state.sub = 'All'; state.q = '';
+  state.cat = c; state.sub = 'All'; state.fcat = 'All'; state.q = '';
   try { history.pushState({ cat: c }, ''); } catch {}
   render(); window.scrollTo(0, 0);
 }
-function goHome() { state.cat = null; state.sub = 'All'; state.q = ''; render(); window.scrollTo(0, 0); }
+function goHome() { state.cat = null; state.sub = 'All'; state.fcat = 'All'; state.q = ''; render(); window.scrollTo(0, 0); }
 window.addEventListener('popstate', () => { if (sheet.open) sheet.close(); goHome(); });
 
 /* ---------- start ---------- */
