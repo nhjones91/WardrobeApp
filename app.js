@@ -9,12 +9,20 @@ let CATS = (() => {
 const saveCats = () => { try { localStorage.setItem('wardrobe.cats', JSON.stringify(CATS)); } catch {} };
 const DEFAULT_SUBS = {
   Tops: ['Long sleeve', 'Short sleeve', 'T-shirts', 'Tank tops', 'Crop tops'],
-  Bottoms: ['Jeans', 'Skirts', 'Shorts', 'Leggings'],
+  Bottoms: ['Pants', 'Jeans', 'Skirts', 'Shorts', 'Leggings'],
 };
+const DEFAULT_STYLES = { Bottoms: ['High-waisted', 'Mid-rise', 'Low-rise', 'Linen', 'Baggy', 'Wide-leg'] };
 let SUBS = (() => {
   try { const x = JSON.parse(localStorage.getItem('wardrobe.subs')); if (x && typeof x === 'object' && !Array.isArray(x)) return x; } catch {}
   return JSON.parse(JSON.stringify(DEFAULT_SUBS));
 })();
+// one-off: make sure Bottoms offers Pants as a type
+try { if (!localStorage.getItem('wardrobe.mig.pants')) { const l = SUBS.Bottoms; if (Array.isArray(l) && !l.some(x => /^pants$/i.test(x))) { l.unshift('Pants'); localStorage.setItem('wardrobe.subs', JSON.stringify(SUBS)); } localStorage.setItem('wardrobe.mig.pants', '1'); } } catch {}
+let STYLES = (() => {
+  try { const x = JSON.parse(localStorage.getItem('wardrobe.styles')); if (x && typeof x === 'object' && !Array.isArray(x)) return x; } catch {}
+  return JSON.parse(JSON.stringify(DEFAULT_STYLES));
+})();
+const saveStyles = () => { try { localStorage.setItem('wardrobe.styles', JSON.stringify(STYLES)); } catch {} };
 const saveSubs = () => { try { localStorage.setItem('wardrobe.subs', JSON.stringify(SUBS)); } catch {} };
 let COLLS = (() => {
   try { const x = JSON.parse(localStorage.getItem('wardrobe.colls')); if (Array.isArray(x)) return x; } catch {}
@@ -82,7 +90,7 @@ const db = (() => {
 
 /* ---------- state ---------- */
 const ALL = '__all__', NONE = '__none__';
-const state = { items: [], outfits: [], bodies: [], tab: 'wardrobe', q: '', cat: null, sub: 'All', fcat: 'All' };
+const state = { items: [], outfits: [], bodies: [], tab: 'wardrobe', q: '', cat: null, sub: 'All', fcat: 'All', style: 'All' };
 const itemById = id => state.items.find(i => i.id === id);
 
 async function load() {
@@ -93,6 +101,7 @@ async function load() {
     if (!Array.isArray(i.subs)) i.subs = i.sub ? [i.sub] : [];
     delete i.sub;
     if (!Array.isArray(i.tags)) i.tags = [];
+    if (!Array.isArray(i.styles)) i.styles = [];
     if (typeof i.loc !== 'string') i.loc = '';
     if (typeof i.locSub !== 'string') i.locSub = '';
     if (!Array.isArray(i.photos)) i.photos = i.photo ? [i.photo] : [];
@@ -186,7 +195,7 @@ function render() {
 const flat = t => String(t || '').toLowerCase().replace(/[-_]/g, ' ');
 const matches = (i, q) => {
   if (!q) return true;
-  const hay = flat([i.name, i.color, i.brand, i.category, i.subs.join(' '), i.tags.join(' '), i.loc, i.locSub, i.size, i.notes].join(' '));
+  const hay = flat([i.name, i.color, i.brand, i.category, i.subs.join(' '), i.styles.join(' '), i.tags.join(' '), i.loc, i.locSub, i.size, i.notes].join(' '));
   return flat(q).split(/[\s,]+/).filter(Boolean).every(w => hay.includes(w) || (w.length > 3 && w.endsWith('s') && hay.includes(w.slice(0, -1))));
 };
 const catItems = () => state.cat === ALL ? state.items : isColl() ? state.items.filter(i => i.tags.includes(collName())) : isLoc() ? state.items.filter(i => i.loc === locName()) : state.items.filter(i => i.category === state.cat);
@@ -225,7 +234,7 @@ function catView() {
   const inCat = catItems();
   const chip = (key, label, n) => `<button class="chip ${state.sub === key ? 'on' : ''}" data-sub="${esc(key)}">${esc(label)} <small>${n}</small></button>`;
   const fchip = (key, label, n) => `<button class="chip ${state.fcat === key ? 'on' : ''}" data-fcat="${esc(key)}">${esc(label)} <small>${n}</small></button>`;
-  let chips = '', pass = () => true;
+  let chips = '', pass = () => true, back = '‹ Wardrobe', heading = '';
   if (coll) {
     const cats = allCats().filter(x => inCat.some(i => i.category === x));
     chips = `<div class="chips">${chip('All', 'All', inCat.length)}${cats.map(x => chip(x, x, inCat.filter(i => i.category === x).length)).join('')}</div>`;
@@ -238,13 +247,30 @@ function catView() {
     pass = i => (state.sub === 'All' || (state.sub === NONE ? !i.locSub : i.locSub === state.sub)) && (state.fcat === 'All' || i.category === state.fcat);
   } else if (!all) {
     const subs = allSubs(c), unsorted = inCat.filter(i => !i.subs.length).length;
-    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.subs.includes(s)).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="subs">Edit</button></div>`;
-    pass = i => state.sub === 'All' || (state.sub === NONE ? !i.subs.length : i.subs.includes(state.sub));
+    if (state.sub === 'All' && !q) {
+      // level 1: pick a type (Pants, Skirts, Shorts…)
+      const tile = (key, icon, name, n) => `<button class="cat-tile" data-type="${esc(key)}"><span class="ic">${icon}</span><b>${esc(name)}</b><span class="muted">${n} item${n === 1 ? '' : 's'}</span></button>`;
+      const tiles = tile('All', ico('hanger'), `All ${c}`, inCat.length)
+        + subs.map(s => tile(s, iconFor(/skirt/i.test(s) ? 'Dresses' : c), s, inCat.filter(i => i.subs.includes(s)).length)).join('')
+        + (subs.length && unsorted ? tile(NONE, ico('tag'), 'Unsorted', unsorted) : '');
+      return `<button class="back" data-act="back">‹ Wardrobe</button>
+        ${searchBox(esc(`Search ${c}`))}
+        <div class="cat-grid">${tiles}</div>
+        <div class="row" style="margin-top:18px;flex-wrap:wrap"><button class="btn" style="min-width:45%" data-act="subs">Edit types</button><button class="btn" style="min-width:45%" data-act="styles">Edit styles</button></div>`;
+    }
+    const styles = allStyles(c);
+    const sch = (key, label, n) => `<button class="chip ${state.style === key ? 'on' : ''}" data-style="${esc(key)}">${esc(label)} <small>${n}</small></button>`;
+    const inType = inCat.filter(i => state.sub === 'All' ? true : state.sub === NONE ? !i.subs.length : i.subs.includes(state.sub));
+    back = state.sub === 'All' ? '‹ Wardrobe' : `‹ ${c}`;
+    chips = styles.length ? `<div class="chips">${sch('All', 'All', inType.length)}${styles.map(x => sch(x, x, inType.filter(i => i.styles.includes(x)).length)).join('')}<button class="chip" data-act="styles">Edit</button></div>` : `<div class="chips"><button class="chip" data-act="styles">+ Add styles</button></div>`;
+    pass = i => (state.sub === 'All' || (state.sub === NONE ? !i.subs.length : i.subs.includes(state.sub))) && (state.style === 'All' || i.styles.includes(state.style));
+    heading = state.sub === 'All' ? `All ${c}` : state.sub === NONE ? 'Unsorted' : state.sub;
   }
   const list = inCat.filter(i => pass(i) && matches(i, q));
   const none = inCat.length ? 'Nothing matches.' : all ? 'No items yet.' : coll ? 'Nothing here yet.<br>Tap + to add a piece, or add existing items<br>from their edit screen.' : loc ? 'Nothing stored here yet.<br>Tap + to add a piece, or set its location<br>from its edit screen.' : 'No items here yet.<br>Tap + to add one.';
-  const ph = all ? 'Search all items…' : coll ? `Search ${collName()}…` : loc ? `Search ${locName()}…` : `Search ${c}, e.g. black scoop neck`;
-  return `<button class="back" data-act="back">‹ Wardrobe</button>
+  const ph = all ? 'Search all items…' : coll ? `Search ${collName()}…` : loc ? `Search ${locName()}…` : `Search ${c}`;
+  return `<button class="back" data-act="back">${esc(back)}</button>
+    ${heading ? `<h3 class="sec" style="margin-top:4px">${esc(heading)}</h3>` : ''}
     ${searchBox(esc(ph))}
     ${chips}
     ${list.length ? `<div class="grid pics">${list.map(itemCard).join('')}</div>` : `<div class="empty">${none}</div>`}`;
@@ -301,6 +327,7 @@ const allCats = () => [...CATS, ...state.items.map(i => i.category).filter(c => 
 
 const allSubs = (c, extra) => [...(SUBS[c] || []), ...state.items.filter(i => i.category === c).flatMap(i => i.subs), ...(extra || [])]
   .filter((x, n, a) => x && a.indexOf(x) === n);
+const allStyles = c => [...(STYLES[c] || []), ...state.items.filter(i => i.category === c).flatMap(i => i.styles)].filter((x, n, a) => x && a.indexOf(x) === n);
 const allLocs = () => [...LOCS, ...state.items.map(i => i.loc)].filter((x, n, a) => x && a.indexOf(x) === n);
 const allLocSubs = (loc, extra) => [...(LOCSUBS[loc] || []), ...state.items.filter(i => i.loc === loc).map(i => i.locSub), ...(extra || [])].filter((x, n, a) => x && a.indexOf(x) === n);
 const allColls = () => [...COLLS, ...state.items.flatMap(i => i.tags)].filter((x, n, a) => x && a.indexOf(x) === n);
@@ -347,7 +374,7 @@ function manageList(cfg) {
 function manageSubs() {
   const c = state.cat;
   manageList({
-    title: `${c} subcategories`, blurb: `Rename, remove or add the types within ${c}.`, example: 'e.g. Blouses',
+    title: `${c} types`, blurb: `Rename, remove or add the types within ${c} (e.g. Pants, Skirts).`, example: 'e.g. Blouses',
     list: () => SUBS[c] || (SUBS[c] = []),
     countOf: x => state.items.filter(i => i.category === c && i.subs.includes(x)).length,
     confirmDelete: (x, k) => `"${x}" will be removed from ${k} item${k === 1 ? '' : 's'}. Continue?`,
@@ -361,6 +388,27 @@ function manageSubs() {
       SUBS[c] = SUBS[c].filter(s => s !== x); saveSubs();
       for (const i of state.items.filter(i => i.category === c && i.subs.includes(x))) { i.subs = i.subs.filter(s => s !== x); await db.put('items', i); }
       if (state.sub === x) state.sub = 'All';
+    },
+  });
+}
+
+function manageStyles() {
+  const c = state.cat;
+  manageList({
+    title: `${c} styles`, blurb: `Details you can filter by inside ${c} — fit, fabric, rise, neckline…`, example: 'e.g. Linen',
+    list: () => STYLES[c] || (STYLES[c] = []),
+    countOf: x => state.items.filter(i => i.category === c && i.styles.includes(x)).length,
+    confirmDelete: (x, k) => `"${x}" will be removed from ${k} item${k === 1 ? '' : 's'}. Continue?`,
+    add: v => { (STYLES[c] || (STYLES[c] = [])).push(v); saveStyles(); },
+    rename: async (old, nv) => {
+      const l = STYLES[c]; l[l.indexOf(old)] = nv; saveStyles();
+      for (const i of state.items.filter(i => i.category === c && i.styles.includes(old))) { i.styles = i.styles.map(s => s === old ? nv : s); await db.put('items', i); }
+      if (state.style === old) state.style = nv;
+    },
+    remove: async x => {
+      STYLES[c] = STYLES[c].filter(s => s !== x); saveStyles();
+      for (const i of state.items.filter(i => i.category === c && i.styles.includes(x))) { i.styles = i.styles.filter(s => s !== x); await db.put('items', i); }
+      if (state.style === x) state.style = 'All';
     },
   });
 }
@@ -449,6 +497,7 @@ function manageCats() {
       if (CATS.some((c, j) => j !== n && c.toLowerCase() === nv.toLowerCase())) { toast('That category already exists'); return draw(); }
       CATS[n] = nv; saveCats();
       if (SUBS[old]) { SUBS[nv] = SUBS[old]; delete SUBS[old]; saveSubs(); }
+      if (STYLES[old]) { STYLES[nv] = STYLES[old]; delete STYLES[old]; saveStyles(); }
       for (const i of state.items.filter(i => i.category === old)) { i.category = nv; await db.put('items', i); }
       if (state.cat === old) state.cat = nv;
       await load(); render(); draw();
@@ -460,9 +509,9 @@ function manageCats() {
       CATS.splice(+b.dataset.delcat, 1);
       if (k) {
         if (!CATS.includes('Other')) CATS.push('Other');
-        for (const i of state.items.filter(i => i.category === c)) { i.category = 'Other'; i.subs = []; await db.put('items', i); }
+        for (const i of state.items.filter(i => i.category === c)) { i.category = 'Other'; i.subs = []; i.styles = []; await db.put('items', i); }
       }
-      delete SUBS[c]; saveSubs(); saveCats(); if (state.cat === c) { state.cat = null; state.sub = 'All'; }
+      delete SUBS[c]; saveSubs(); delete STYLES[c]; saveStyles(); saveCats(); if (state.cat === c) { state.cat = null; state.sub = 'All'; }
       await load(); render(); draw();
     });
     const add = () => {
@@ -485,7 +534,7 @@ function itemDetail(id) {
     <h2 style="margin-top:12px">${esc(i.name)}</h2>
     <div class="muted">${esc(i.category)}${i.subs.length ? ' › ' + esc(i.subs.join(', ')) : ''}</div>
     <dl class="kv">
-      ${[['Location', i.loc ? i.loc + (i.locSub ? ' › ' + i.locSub : '') : ''], ['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size], ['Quantity', i.qty > 1 ? String(i.qty) : ''],
+      ${[['Location', i.loc ? i.loc + (i.locSub ? ' › ' + i.locSub : '') : ''], ['Style', i.styles.join(', ')], ['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size], ['Quantity', i.qty > 1 ? String(i.qty) : ''],
          ['Notes', i.notes]]
         .filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}
     </dl>
@@ -516,8 +565,10 @@ function itemForm(id, preset = {}) {
       <div class="row">
         <div><label>Category</label><select name="category" id="catSel">${opts(allCats(), i.category)}</select></div>
       </div>
-      <label>Subcategories <span class="muted">(pick any)</span></label>
+      <label>Type <span class="muted">(e.g. Pants, Skirts)</span></label>
       <div id="subPick"></div>
+      <label>Style <span class="muted">(e.g. High-waisted, Linen)</span></label>
+      <div id="stylePick"></div>
       <label>Collections <span class="muted">(e.g. Going out)</span></label>
       <div id="collPick"></div>
       <label>Location <span class="muted">(where it's kept)</span></label>
@@ -556,12 +607,18 @@ function itemForm(id, preset = {}) {
     };
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   };
-  let selSubs = new Set(i.subs || []), selColls = new Set(i.tags || []);
+  let selSubs = new Set(i.subs || []), selStyles = new Set(i.styles || []), selColls = new Set(i.tags || []);
   const drawSubs = () => picker($('#subPick'), allSubs($('#catSel').value, [...selSubs]), selSubs, name => {
     const c = $('#catSel').value, l = SUBS[c] || (SUBS[c] = []);
     const ex = l.find(x => x.toLowerCase() === name.toLowerCase()) || name;
     if (!l.includes(ex)) { l.push(ex); saveSubs(); }
     selSubs.add(ex); drawSubs();
+  });
+  const drawStyles = () => picker($('#stylePick'), allStyles($('#catSel').value).concat([...selStyles].filter(x => !allStyles($('#catSel').value).includes(x))), selStyles, name => {
+    const c = $('#catSel').value, l = STYLES[c] || (STYLES[c] = []);
+    const ex = l.find(x => x.toLowerCase() === name.toLowerCase()) || name;
+    if (!l.includes(ex)) { l.push(ex); saveStyles(); }
+    selStyles.add(ex); drawStyles();
   });
   const drawColls = () => picker($('#collPick'), allColls().concat([...selColls].filter(x => !allColls().includes(x))), selColls, name => {
     const ex = allColls().find(x => x.toLowerCase() === name.toLowerCase()) || name;
@@ -582,8 +639,8 @@ function itemForm(id, preset = {}) {
     if (!LOCS.includes(ex)) { LOCS.push(ex); saveLocs(); }
     selLoc.clear(); selLoc.add(ex); selLocSub.clear(); drawLoc(); drawLocSub();
   }, { single: true, onChange: () => { selLocSub.clear(); drawLocSub(); } });
-  drawSubs(); drawColls(); drawLoc(); drawLocSub();
-  $('#catSel').onchange = () => { selSubs = new Set(); drawSubs(); };
+  drawSubs(); drawStyles(); drawColls(); drawLoc(); drawLocSub();
+  $('#catSel').onchange = () => { selSubs = new Set(); selStyles = new Set(); drawSubs(); drawStyles(); };
   let photos = [...(i.photos || [])];
   const MAXP = 8;
   const drawPhotos = () => {
@@ -636,7 +693,7 @@ function itemForm(id, preset = {}) {
       name: f.get('name').trim(), category: f.get('category'),
       brand: f.get('brand').trim(), color: f.get('color').trim(), size: f.get('size').trim(), qty: Math.max(1, Math.min(99, parseInt(f.get('qty')) || 1)),
       notes: f.get('notes').trim(), photos,
-      subs: [...selSubs], tags: [...selColls], loc: [...selLoc][0] || '', locSub: [...selLocSub][0] || '',
+      subs: [...selSubs], styles: [...selStyles], tags: [...selColls], loc: [...selLoc][0] || '', locSub: [...selLocSub][0] || '',
     };
     if (!item.name) return;
     await db.put('items', item); await load(); closeSheet(); render(); toast('Saved');
@@ -683,7 +740,7 @@ function outfitForm(id) {
 
 /* ---------- backup ---------- */
 async function exportBackup() {
-  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, collections: COLLS, locations: LOCS, locsubs: LOCSUBS, items: state.items, outfits: state.outfits, bodies: state.bodies };
+  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, styles: STYLES, collections: COLLS, locations: LOCS, locsubs: LOCSUBS, items: state.items, outfits: state.outfits, bodies: state.bodies };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `wardrobe-backup-${today()}.json`; a.click();
@@ -696,6 +753,7 @@ async function importBackup(file) {
   if (!confirm(`Replace everything with this backup (${data.items.length} items, ${(data.outfits || []).length} outfits)?`)) return;
   if (Array.isArray(data.categories) && data.categories.length) { CATS = data.categories.map(String); saveCats(); }
   if (data.subcategories && typeof data.subcategories === 'object') { SUBS = data.subcategories; saveSubs(); }
+  if (data.styles && typeof data.styles === 'object') { STYLES = data.styles; saveStyles(); }
   if (Array.isArray(data.collections)) { COLLS = data.collections.map(String); saveColls(); }
   if (Array.isArray(data.locations)) { LOCS = data.locations.map(String); saveLocs(); }
   if (data.locsubs && typeof data.locsubs === 'object') { LOCSUBS = data.locsubs; saveLocSubs(); }
@@ -713,6 +771,8 @@ document.addEventListener('click', async e => {
   if (tab) { state.tab = tab.dataset.tab; if (state.tab === 'wardrobe') { state.cat = null; state.sub = 'All'; state.fcat = 'All'; state.q = ''; } render(); window.scrollTo(0, 0); return; }
   if (t.closest('#fab')) { state.tab === 'outfits' ? outfitForm() : itemForm(null, presetForView()); return; }
   const oc = t.closest('[data-opencat]'); if (oc) { openCat(oc.dataset.opencat); return; }
+  const ty = t.closest('[data-type]'); if (ty) { state.sub = ty.dataset.type; state.style = 'All'; try { history.pushState({ cat: state.cat, type: 1 }, ''); } catch {} render(); window.scrollTo(0, 0); return; }
+  const st = t.closest('[data-style]'); if (st) { state.style = st.dataset.style; render(); return; }
   const sb = t.closest('[data-sub]'); if (sb) { state.sub = sb.dataset.sub; render(); return; }
   const fc = t.closest('[data-fcat]'); if (fc) { state.fcat = fc.dataset.fcat; render(); return; }
   const card = t.closest('[data-item]'); if (card && !t.closest('[data-pick]')) { itemDetail(card.dataset.item); return; }
@@ -724,12 +784,13 @@ document.addEventListener('click', async e => {
     if (a === 'close') closeSheet();
     if (a === 'cats') manageCats();
     if (a === 'subs') manageSubs();
+    if (a === 'styles') manageStyles();
     if (a === 'tryon') studio();
     if (a === 'bulkcut') bulkCut();
     if (a === 'colls') manageColls();
     if (a === 'locs') manageLocs();
     if (a === 'locsubs') manageLocSubs();
-    if (a === 'back') { history.state && history.state.cat ? history.back() : goHome(); }
+    if (a === 'back') { history.state && history.state.cat ? history.back() : (state.sub !== 'All' && !isColl() && !isLoc() ? (state.sub = 'All', state.style = 'All', render()) : goHome()); }
     if (a === 'edit') itemForm(id);
     if (a === 'delete' && confirm('Delete this item? It will also be removed from any outfits.')) {
       await db.del('items', id);
@@ -938,15 +999,19 @@ function presetForView() {
   if (state.tab !== 'wardrobe' || !state.cat || state.cat === ALL) return {};
   if (isColl()) return { tags: [collName()], ...(state.sub !== 'All' ? { category: state.sub } : {}) };
   if (isLoc()) return { loc: locName(), locSub: state.sub !== 'All' && state.sub !== NONE ? state.sub : '', ...(state.fcat !== 'All' ? { category: state.fcat } : {}) };
-  return { category: state.cat, subs: state.sub !== 'All' && state.sub !== NONE ? [state.sub] : [] };
+  return { category: state.cat, subs: state.sub !== 'All' && state.sub !== NONE ? [state.sub] : [], styles: state.style !== 'All' ? [state.style] : [] };
 }
 function openCat(c) {
-  state.cat = c; state.sub = 'All'; state.fcat = 'All'; state.q = '';
+  state.cat = c; state.sub = 'All'; state.fcat = 'All'; state.style = 'All'; state.q = '';
   try { history.pushState({ cat: c }, ''); } catch {}
   render(); window.scrollTo(0, 0);
 }
-function goHome() { state.cat = null; state.sub = 'All'; state.fcat = 'All'; state.q = ''; render(); window.scrollTo(0, 0); }
-window.addEventListener('popstate', () => { if (sheet.open) sheet.close(); goHome(); });
+function goHome() { state.cat = null; state.sub = 'All'; state.fcat = 'All'; state.style = 'All'; state.q = ''; render(); window.scrollTo(0, 0); }
+window.addEventListener('popstate', () => {
+  if (sheet.open) sheet.close();
+  const h = history.state;
+  if (h && h.cat && !h.type && state.cat === h.cat) { state.sub = 'All'; state.style = 'All'; state.q = ''; render(); window.scrollTo(0, 0); } else goHome();
+});
 
 /* ---------- start ---------- */
 try { history.replaceState(null, ''); } catch {}
