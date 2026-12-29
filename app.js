@@ -25,8 +25,28 @@ let LOCSUBS = (() => { try { const x = JSON.parse(localStorage.getItem('wardrobe
 const saveLocs = () => { try { localStorage.setItem('wardrobe.locs', JSON.stringify(LOCS)); } catch {} };
 const saveLocSubs = () => { try { localStorage.setItem('wardrobe.locsubs', JSON.stringify(LOCSUBS)); } catch {} };
 const saveColls = () => { try { localStorage.setItem('wardrobe.colls', JSON.stringify(COLLS)); } catch {} };
-const COAT = '<svg viewBox="3 4 58 60" width="1.15em" height="1.2em" aria-hidden="true" style="display:block"><path d="M22 6 13 11 5 49l9 3 4-21-5 32h38l-5-32 4 21 9-3-8-38-9-5Z" fill="#d2a97e"/><path d="M22 6l10 36-10 4-7-26Zm20 0L32 42l10 4 7-26Z" fill="#b58a60"/><path d="M24 6l8 24 8-24Z" fill="#f6ece1"/><path d="M32 42v20" stroke="#a37b55" stroke-width="1.5"/><path d="M17 36h30" stroke="#a37b55" stroke-width="2.5" stroke-linecap="round"/><circle cx="28.5" cy="48" r="1.8" fill="#6b4f35"/><circle cx="28.5" cy="55" r="1.8" fill="#6b4f35"/></svg>';
-const ICONS = { Tops: '👕', Bottoms: '👖', Dresses: '👗', Outerwear: COAT, Shoes: '👟', Bags: '👜', Accessories: '🧣', Jewellery: '💍', Activewear: '🩳', Other: '🏷️' };
+const P = (...d) => d.map(x => `<path d="${x}"/>`).join('');
+const IC = {
+  hanger: P('M12 8.2V7.4a2.2 2.2 0 1 0-2.2-2.2', 'M12 8.2 3.3 14.6c-.9.7-.4 2.1.7 2.1h16c1.1 0 1.6-1.4.7-2.1Z'),
+  top: P('M8.5 3.5 3.2 6.4l1.9 4 2.4-1.1V20h9V9.3l2.4 1.1 1.9-4-5.3-2.9c-.7 1.3-1.9 2-3.5 2s-2.8-.7-3.5-2Z'),
+  bottoms: P('M7 3.5h10l1.3 17h-4.5L12 9.5l-1.8 11H5.7Z'),
+  dress: P('M9.3 3.5 8.6 9 5 20.5h14L15.4 9l-.7-5.5', 'M8.6 9h6.8', 'M9.3 3.5c.4 1.5 1.3 2.3 2.7 2.3s2.3-.8 2.7-2.3'),
+  coat: P('M9.2 3.5 6.2 5 3.6 18.4l3 .8L8 11.6V21h8v-9.4l1.4 7.6 3-.8L17.8 5l-3-1.5L12 9.5Z', 'M12 9.5V21'),
+  shoe: P('M3 16.5V11l3.2 1.2c1.6.6 3.2.4 4.5-.6L13 10l1.2 1.4c.9 1.1 2.1 1.8 3.5 2.1l2.8.6c.8.2 1.5.9 1.5 1.8v.6c0 .5-.4.9-.9.9H3.9c-.5 0-.9-.4-.9-.9Z', 'M3 19.2h18'),
+  bag: P('M5.2 8.5h13.6l1 11.8H4.2Z', 'M9 8.5V7a3 3 0 0 1 6 0v1.5'),
+  shades: P('M2.8 9.5h18.4', 'M4.4 9.5v3.2a3 3 0 0 0 6 0V9.5', 'M13.6 9.5v3.2a3 3 0 0 0 6 0V9.5', 'M10.4 10.8h3.2'),
+  gem: P('M7.2 4h9.6l3.7 5.3L12 20.3 3.5 9.3Z', 'M3.5 9.3h17', 'M9.7 4 8.3 9.3 12 20.3l3.7-11L14.3 4'),
+  active: P('M5.5 4h13l1.4 6-1 9.5h-5.3L12 12.5l-1.6 7H5.1l-1-9.5Z'),
+  hat: P('M5 14.5a7 7 0 0 1 14 0', 'M2.8 14.5h18.4V17H2.8Z'),
+  tag: P('M3.5 12.7V4.5h8.2l8.8 8.8-8.2 8.2Z', 'M8 8.5h.01'),
+  bed: P('M3 19V6', 'M3 15h18v4', 'M21 15v-3a3 3 0 0 0-3-3h-7v6', 'M6.8 12.2h.01'),
+  mirror: P('M12 2.8c3.2 0 5.4 3.5 5.4 7.8S15.2 18.4 12 18.4s-5.4-3.5-5.4-7.8S8.8 2.8 12 2.8Z', 'M12 18.4v3', 'M8.5 21.4h7'),
+  pin: P('M12 21s6.3-5.4 6.3-10.8a6.3 6.3 0 1 0-12.6 0C5.7 15.6 12 21 12 21Z') + '<circle cx="12" cy="10.2" r="2.2"/>',
+  spark: P('M11.5 3c.6 4.2 2.6 6.2 6.8 6.8-4.2.6-6.2 2.6-6.8 6.8-.6-4.2-2.6-6.2-6.8-6.8C8.9 9.2 10.9 7.2 11.5 3Z', 'M18.5 15.5c.2 1.3.8 1.9 2.1 2.1-1.3.2-1.9.8-2.1 2.1-.2-1.3-.8-1.9-2.1-2.1 1.3-.2 1.9-.8 2.1-2.1Z'),
+  camera: P('M3.5 8.5h3.2L8.2 6h7.6l1.5 2.5h3.2v11h-17Z') + '<circle cx="12" cy="13.5" r="3.4"/>',
+};
+const ico = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${IC[k] || IC.tag}</svg>`;
+const ICONS = { Tops: 'top', Bottoms: 'bottoms', Dresses: 'dress', Outerwear: 'coat', Shoes: 'shoe', Bags: 'bag', Accessories: 'shades', Jewellery: 'gem', Activewear: 'active', Other: 'tag' };
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,14 +130,14 @@ function readPhoto(file, max = 900) {
 }
 
 const ICON_RULES = [
-  [/coat|jacket|outer|blazer|puffer|trench|parka/i, COAT], [/dress|gown/i, '👗'],
-  [/shoe|sneaker|boot|heel|sandal|footwear|flat/i, '👟'], [/bag|purse|clutch|tote/i, '👜'],
-  [/jewel|ring|necklace|earring|bracelet/i, '💍'], [/active|gym|sport|workout/i, '🩳'],
-  [/swim|bikini|beach/i, '👙'], [/sock|hosiery|tights/i, '🧦'], [/hat|cap\b|beanie/i, '🧢'],
-  [/scarf|accessor|belt|glove/i, '🧣'], [/bottom|pant|jean|trouser|skirt|short|legging/i, '👖'],
-  [/top|shirt|tee|blouse|knit|jumper|sweater|hoodie|cardigan/i, '👕'],
+  [/coat|jacket|outer|blazer|puffer|trench|parka/i, 'coat'], [/dress|gown/i, 'dress'],
+  [/shoe|sneaker|boot|heel|sandal|footwear|flat/i, 'shoe'], [/bag|purse|clutch|tote/i, 'bag'],
+  [/jewel|ring|necklace|earring|bracelet/i, 'gem'], [/active|gym|sport|workout/i, 'active'],
+  [/swim|bikini|beach/i, 'top'], [/hat|cap\b|beanie/i, 'hat'],
+  [/scarf|accessor|belt|glove|sunglass/i, 'shades'], [/bottom|pant|jean|trouser|skirt|short|legging/i, 'bottoms'],
+  [/top|shirt|tee|blouse|knit|jumper|sweater|hoodie|cardigan/i, 'top'],
 ];
-const iconFor = name => ICONS[name] || (ICON_RULES.find(([re]) => re.test(name || '')) || [])[1] || '🏷️';
+const iconFor = name => ico(ICONS[name] || (ICON_RULES.find(([re]) => re.test(name || '')) || [])[1] || 'tag');
 /* ---------- background removal (runs on the device, model downloads once) ---------- */
 const BG_LIB = 'https://esm.sh/@imgly/background-removal@1.5.8?deps=onnxruntime-web@1.21.0-dev.20250114-228dd16893';
 let bgLib = null;
@@ -185,17 +205,17 @@ function homeView() {
     return searchBox('Search all your clothes…') + (list.length ? `<div class="grid pics">${list.map(itemCard).join('')}</div>` : `<div class="empty">Nothing matches.</div>`);
   }
   const tile = (key, icon, name, n) => `<button class="cat-tile" data-opencat="${esc(key)}"><span class="ic">${icon}</span><b>${esc(name)}</b><span class="muted">${n} item${n === 1 ? '' : 's'}</span></button>`;
-  const tiles = tile(ALL, '🗂️', 'All items', state.items.length)
+  const tiles = tile(ALL, ico('hanger'), 'All items', state.items.length)
     + allCats().map(c => tile(c, iconFor(c), c, state.items.filter(i => i.category === c).length)).join('');
-  const locIcon = n => /bed/i.test(n) ? '🛏️' : /dress|wardrobe|closet|walk/i.test(n) ? '🪞' : '📍';
+  const locIcon = n => ico(/bed/i.test(n) ? 'bed' : /dress|wardrobe|closet|walk/i.test(n) ? 'mirror' : 'pin');
   const locs = allLocs().map(c => tile('loc:' + c, locIcon(c), c, state.items.filter(i => i.loc === c).length)).join('');
-  const colls = allColls().map(c => tile('coll:' + c, '✨', c, state.items.filter(i => i.tags.includes(c)).length)).join('');
+  const colls = allColls().map(c => tile('coll:' + c, ico('spark'), c, state.items.filter(i => i.tags.includes(c)).length)).join('');
   return `${searchBox('Search all your clothes…')}
     <div class="cat-grid">${tiles}</div>
     ${locs ? `<h3 class="sec">Locations</h3><div class="cat-grid">${locs}</div>` : ''}
     ${colls ? `<h3 class="sec">Collections</h3><div class="cat-grid">${colls}</div>` : ''}
     ${state.items.length ? '' : '<p class="muted" style="text-align:center;margin-top:20px">Open a category and tap + to add your first piece.</p>'}
-    <div class="row" style="margin-top:18px;flex-wrap:wrap"><button class="btn" style="min-width:45%" data-act="cats">⚙ Categories</button><button class="btn" style="min-width:45%" data-act="locs">⚙ Locations</button><button class="btn" style="min-width:45%" data-act="colls">⚙ Collections</button></div>`;
+    <div class="row" style="margin-top:18px;flex-wrap:wrap"><button class="btn" style="min-width:45%" data-act="cats">Categories</button><button class="btn" style="min-width:45%" data-act="locs">Locations</button><button class="btn" style="min-width:45%" data-act="colls">Collections</button></div>`;
 }
 
 function catView() {
@@ -211,12 +231,12 @@ function catView() {
   } else if (loc) {
     const subs = allLocSubs(locName()), unsorted = inCat.filter(i => !i.locSub).length;
     const cats = allCats().filter(x => inCat.some(i => i.category === x));
-    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.locSub === s).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="locsubs">⚙ Sections</button></div>`
+    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.locSub === s).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="locsubs">Edit sections</button></div>`
       + (cats.length > 1 ? `<div class="chips">${fchip('All', 'All types', inCat.length)}${cats.map(x => fchip(x, x, inCat.filter(i => i.category === x).length)).join('')}</div>` : '');
     pass = i => (state.sub === 'All' || (state.sub === NONE ? !i.locSub : i.locSub === state.sub)) && (state.fcat === 'All' || i.category === state.fcat);
   } else if (!all) {
     const subs = allSubs(c), unsorted = inCat.filter(i => !i.subs.length).length;
-    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.subs.includes(s)).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="subs">⚙ Subcategories</button></div>`;
+    chips = `<div class="chips">${chip('All', 'All', inCat.length)}${subs.map(s => chip(s, s, inCat.filter(i => i.subs.includes(s)).length)).join('')}${subs.length && unsorted ? chip(NONE, 'Unsorted', unsorted) : ''}<button class="chip" data-act="subs">Edit</button></div>`;
     pass = i => state.sub === 'All' || (state.sub === NONE ? !i.subs.length : i.subs.includes(state.sub));
   }
   const list = inCat.filter(i => pass(i) && matches(i, q));
@@ -229,7 +249,7 @@ function catView() {
 }
 
 function outfitsView() {
-  const top = `<div class="row" style="margin-bottom:12px"><button class="btn primary" data-act="tryon">✨ Try on a new outfit</button></div>`;
+  const top = `<div class="row" style="margin-bottom:12px"><button class="btn primary" data-act="tryon">Try on a new outfit</button></div>`;
   if (!state.outfits.length) return top + `<div class="empty"><b>No outfits yet</b>Try pieces on a photo of yourself, or tap + to just group pieces together.</div>`;
   return top + state.outfits.map(o => {
     const its = (o.itemIds || []).map(itemById).filter(Boolean);
@@ -266,7 +286,7 @@ const backupBlock = () => `
   <div class="row"><button class="btn" data-act="cats">Manage categories</button></div>
   <h3 class="sec">Photos</h3>
   <p class="muted">Cut the background out of photos you added earlier. Needs internet, and the first photo downloads a model (about 40 MB).</p>
-  <div class="row"><button class="btn" data-act="bulkcut">✂ Remove backgrounds from existing photos</button></div>
+  <div class="row"><button class="btn" data-act="bulkcut">Remove backgrounds from existing photos</button></div>
   <h3 class="sec">Backup</h3>
   <p class="muted">Your data is stored only in this browser. Export a backup now and then, especially before clearing browser data or switching phones.</p>
   <div class="row"><button class="btn" id="export">Export backup</button><button class="btn" id="import">Import backup</button></div>
@@ -295,7 +315,7 @@ function manageList(cfg) {
         return `<div class="row" style="align-items:center;margin-bottom:8px">
           <input data-rename="${n}" value="${esc(x)}" maxlength="30" aria-label="Name">
           <span class="muted" style="flex:none;width:56px">${k} item${k === 1 ? '' : 's'}</span>
-          <button class="btn danger" style="flex:none;padding:10px 12px" data-del="${n}" aria-label="Delete ${esc(x)}">✕</button></div>`;
+          <button class="btn danger" style="flex:none;padding:10px 12px" data-del="${n}" aria-label="Delete ${esc(x)}">×</button></div>`;
       }).join('') || '<p class="muted">None yet.</p>'}
       <label>Add new</label>
       <div class="row"><input id="newIn" maxlength="30" placeholder="${esc(cfg.example)}"><button class="btn primary" id="addIn" style="flex:none">Add</button></div>
@@ -415,7 +435,7 @@ function manageCats() {
         return `<div class="row" style="align-items:center;margin-bottom:8px">
           <input data-rename="${n}" value="${esc(c)}" maxlength="30" aria-label="Category name">
           <span class="muted" style="flex:none;width:56px">${k} item${k === 1 ? '' : 's'}</span>
-          <button class="btn danger" style="flex:none;padding:10px 12px" data-delcat="${n}" aria-label="Delete ${esc(c)}">✕</button>
+          <button class="btn danger" style="flex:none;padding:10px 12px" data-delcat="${n}" aria-label="Delete ${esc(c)}">×</button>
         </div>`;
       }).join('')}</div>
       <label>Add a category</label>
@@ -564,8 +584,8 @@ function itemForm(id, preset = {}) {
   let photos = [...(i.photos || [])];
   const MAXP = 8;
   const drawPhotos = () => {
-    $('#photoGrid').innerHTML = photos.map((p, n) => `<div class="pt"><img src="${p}" alt=""><button type="button" class="x" data-rm="${n}" aria-label="Remove photo">✕</button><button type="button" class="cut" data-cut="${n}" aria-label="Remove background">✂ Cut</button>${n ? `<button type="button" class="cv" data-cover="${n}">Make cover</button>` : '<span class="cv on">Cover</span>'}</div>`).join('')
-      + (photos.length < MAXP ? `<button type="button" class="pt add" data-addph><span>＋</span><small>Add photos</small></button>` : '');
+    $('#photoGrid').innerHTML = photos.map((p, n) => `<div class="pt"><img src="${p}" alt=""><button type="button" class="x" data-rm="${n}" aria-label="Remove photo">×</button><button type="button" class="cut" data-cut="${n}" aria-label="Remove background">Cut out</button>${n ? `<button type="button" class="cv" data-cover="${n}">Make cover</button>` : '<span class="cv on">Cover</span>'}</div>`).join('')
+      + (photos.length < MAXP ? `<button type="button" class="pt add" data-addph><span>+</span><small>Add photos</small></button>` : '');
   };
   drawPhotos();
   $('#photoGrid').onclick = e => {
@@ -629,7 +649,7 @@ function outfitForm(id) {
     $('#pick').innerHTML = state.items.map(i => `
       <button type="button" class="card pic ${picked.has(i.id) ? 'sel' : ''}" data-pick="${i.id}" title="${esc(i.name)}" aria-label="${esc(i.name)}">
         <div class="ph">${thumb(i)}</div>
-        ${picked.has(i.id) ? '<span class="tick">✓</span>' : ''}
+        ${picked.has(i.id) ? '<span class="tick"><svg class="ico" viewBox="0 0 24 24"><path d="M5.5 12.5 10 17l8.5-9.5"/></svg></span>' : ''}
       </button>`).join('');
     $('#pickCount').textContent = `${picked.size} selected`;
   };
@@ -821,12 +841,12 @@ function studio(outfitId) {
 
   const drawStage = () => {
     stage.innerHTML = (body() ? `<img class="body" src="${body().data}" alt="" draggable="false">`
-      : `<div class="nobody"><span style="font-size:2rem">📸</span>Add a photo of yourself to start.<br>Stand straight, full length, plain background if you can.</div>`)
+      : `<div class="nobody"><span style="font-size:2.4rem">${ico('camera')}</span>Add a photo of yourself to start.<br>Stand straight, full length, plain background if you can.</div>`)
       + layers.map(l => { const it = itemById(l.itemId); return it && it.photos[0] ? `<img class="lyr ${l.id === sel ? 'sel' : ''}" data-l="${l.id}" src="${it.photos[0]}" alt="" draggable="false" style="${lstyle(l)}">` : ''; }).join('');
   };
   const drawBodies = () => {
     $('#bodies').innerHTML = state.bodies.map(b => `<button type="button" class="bthumb ${b.id === bodyId ? 'on' : ''}" data-b="${b.id}"><img src="${b.data}" alt=""></button>`).join('')
-      + `<button type="button" class="bthumb add" id="addBody"><span>＋</span><small>Your photo</small></button>`
+      + `<button type="button" class="bthumb add" id="addBody"><span>+</span><small>Your photo</small></button>`
       + (bodyId ? `<button type="button" class="btn" id="delBody" style="flex:none;padding:6px 10px;font-size:.8rem">Delete photo</button>` : '');
   };
   const drawTray = () => {
@@ -839,7 +859,7 @@ function studio(outfitId) {
     $('#ctl').innerHTML = l ? `
       <label>Size</label><input type="range" id="cs" min="8" max="130" value="${Math.round(l.w * 100)}">
       <label>Rotate</label><input type="range" id="cr" min="-180" max="180" value="${l.r}">
-      <div class="row" style="margin-top:10px"><button type="button" class="btn" id="cf">⇄ Flip</button><button type="button" class="btn" id="cu">Bring to front</button><button type="button" class="btn danger" id="cx">Remove</button></div>`
+      <div class="row" style="margin-top:10px"><button type="button" class="btn" id="cf">Flip</button><button type="button" class="btn" id="cu">Bring to front</button><button type="button" class="btn danger" id="cx">Remove</button></div>`
       : `<p class="muted" style="margin:10px 0 0">${layers.length ? 'Tap a piece to move, resize or rotate it.' : 'Tap a piece below to add it.'}</p>`;
     if (!l) return;
     const el = () => stage.querySelector(`[data-l="${l.id}"]`);
