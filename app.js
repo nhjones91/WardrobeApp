@@ -97,6 +97,7 @@ async function load() {
     if (typeof i.locSub !== 'string') i.locSub = '';
     if (!Array.isArray(i.photos)) i.photos = i.photo ? [i.photo] : [];
     delete i.photo;
+    if (typeof i.qty !== 'number' || i.qty < 1) i.qty = 1;
   }
 }
 const isColl = () => typeof state.cat === 'string' && state.cat.startsWith('coll:');
@@ -194,6 +195,7 @@ const catItems = () => state.cat === ALL ? state.items : isColl() ? state.items.
 const itemCard = i => `
   <button class="card pic" data-item="${i.id}" title="${esc(i.name)}" aria-label="${esc(i.name)}">
     <div class="ph">${thumb(i)}</div>
+    ${i.qty > 1 ? `<span class="qty">×${i.qty}</span>` : ''}
     ${i.photos[0] ? '' : `<div class="meta"><div class="nm">${esc(i.name)}</div></div>`}
   </button>`;
 const searchBox = ph => `<input class="search" id="q" type="search" placeholder="${ph}" value="${esc(state.q)}">`;
@@ -273,7 +275,7 @@ function statsView() {
   return `
     <div class="tiles">
       <div class="tile"><span class="muted">Items</span><b>${its.length}</b></div>
-      <div class="tile"><span class="muted">Categories</span><b>${new Set(its.map(i => i.category)).size}</b></div>
+      <div class="tile"><span class="muted">Pieces</span><b>${its.reduce((n, i) => n + (i.qty || 1), 0)}</b></div>
       <div class="tile"><span class="muted">Outfits</span><b>${state.outfits.length}</b></div>
     </div>
     <h3 class="sec">By category</h3>
@@ -483,7 +485,7 @@ function itemDetail(id) {
     <h2 style="margin-top:12px">${esc(i.name)}</h2>
     <div class="muted">${esc(i.category)}${i.subs.length ? ' › ' + esc(i.subs.join(', ')) : ''}</div>
     <dl class="kv">
-      ${[['Location', i.loc ? i.loc + (i.locSub ? ' › ' + i.locSub : '') : ''], ['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size],
+      ${[['Location', i.loc ? i.loc + (i.locSub ? ' › ' + i.locSub : '') : ''], ['Collections', i.tags.join(', ')], ['Brand', i.brand], ['Colour', i.color], ['Size', i.size], ['Quantity', i.qty > 1 ? String(i.qty) : ''],
          ['Notes', i.notes]]
         .filter(r => r[1]).map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}
     </dl>
@@ -527,6 +529,7 @@ function itemForm(id, preset = {}) {
       </div>
       <div class="row">
         <div><label>Size</label><input name="size" value="${esc(i.size)}"></div>
+        <div><label>Quantity</label><input name="qty" type="number" min="1" max="99" step="1" inputmode="numeric" value="${i.qty||1}"></div>
       </div>
       <label>Notes</label><textarea name="notes">${esc(i.notes)}</textarea>
       <div class="stack">
@@ -631,7 +634,7 @@ function itemForm(id, preset = {}) {
     const item = {
       id: id || uid(), createdAt: prev?.createdAt || Date.now(), wears: prev?.wears || [],
       name: f.get('name').trim(), category: f.get('category'),
-      brand: f.get('brand').trim(), color: f.get('color').trim(), size: f.get('size').trim(),
+      brand: f.get('brand').trim(), color: f.get('color').trim(), size: f.get('size').trim(), qty: Math.max(1, Math.min(99, parseInt(f.get('qty')) || 1)),
       notes: f.get('notes').trim(), photos,
       subs: [...selSubs], tags: [...selColls], loc: [...selLoc][0] || '', locSub: [...selLocSub][0] || '',
     };

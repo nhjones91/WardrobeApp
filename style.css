@@ -158,3 +158,5 @@ h3.sec::after{content:"";flex:1;height:1px;background:var(--line)}
 input[type=range]{padding:0;accent-color:var(--gold);border:0;background:none}
 .bar2{height:2px;background:var(--line);overflow:hidden;margin:14px 0}
 .bar2 i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+
+.qty{position:absolute;right:6px;bottom:6px;background:var(--ink);color:var(--bg);font:500 11px/1 var(--sans,inherit);letter-spacing:.04em;padding:4px 7px;border-radius:999px}
