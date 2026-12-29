@@ -34,8 +34,8 @@ const fmtDate = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-AU', {
 const db = (() => {
   let p;
   const open = () => p ||= new Promise((res, rej) => {
-    const r = indexedDB.open('wardrobe', 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore('items', { keyPath: 'id' }); r.result.createObjectStore('outfits', { keyPath: 'id' }); };
+    const r = indexedDB.open('wardrobe', 2);
+    r.onupgradeneeded = () => { for (const n of ['items', 'outfits', 'bodies']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
@@ -58,12 +58,13 @@ const db = (() => {
 
 /* ---------- state ---------- */
 const ALL = '__all__', NONE = '__none__';
-const state = { items: [], outfits: [], tab: 'wardrobe', q: '', cat: null, sub: 'All' };
+const state = { items: [], outfits: [], bodies: [], tab: 'wardrobe', q: '', cat: null, sub: 'All' };
 const itemById = id => state.items.find(i => i.id === id);
 
 async function load() {
   state.items = (await db.all('items')).sort((a, b) => b.createdAt - a.createdAt);
   state.outfits = (await db.all('outfits')).sort((a, b) => b.createdAt - a.createdAt);
+  state.bodies = (await db.all('bodies')).sort((a, b) => b.createdAt - a.createdAt);
   for (const i of state.items) {
     if (!Array.isArray(i.subs)) i.subs = i.sub ? [i.sub] : [];
     delete i.sub;
@@ -90,7 +91,8 @@ function readPhoto(file, max = 900) {
       const s = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
       c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+      cx.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
       res(c.toDataURL('image/jpeg', 0.8));
     };
@@ -108,6 +110,28 @@ const ICON_RULES = [
   [/top|shirt|tee|blouse|knit|jumper|sweater|hoodie|cardigan/i, '👕'],
 ];
 const iconFor = name => ICONS[name] || (ICON_RULES.find(([re]) => re.test(name || '')) || [])[1] || '🏷️';
+/* ---------- background removal (runs on the device, model downloads once) ---------- */
+const BG_LIB = 'https://esm.sh/@imgly/background-removal@1.5.8?deps=onnxruntime-web@1.21.0-dev.20250114-228dd16893';
+let bgLib = null;
+async function removeBg(dataUrl, onStatus) {
+  if (!bgLib) bgLib = import(BG_LIB).catch(e => { bgLib = null; throw e; });
+  const m = await bgLib, run = m.removeBackground || m.default;
+  const input = await (await fetch(dataUrl)).blob();
+  const out = await run(input, {
+    model: 'isnet_quint8', output: { format: 'image/png' },
+    progress: (key, cur, total) => {
+      if (onStatus && String(key).startsWith('fetch') && total) onStatus(`Downloading cut-out model… ${Math.round(cur / total * 100)}% (first time only)`);
+      else if (onStatus && String(key).startsWith('compute')) onStatus('Removing background…');
+    },
+  });
+  // re-encode (webp where supported) to keep stored photos small; keeps transparency
+  const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(out); });
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  c.getContext('2d').drawImage(img, 0, 0); URL.revokeObjectURL(img.src);
+  return c.toDataURL('image/webp', 0.85);
+}
+const rmbgOn = () => { try { return localStorage.getItem('wardrobe.rmbg') !== '0'; } catch { return true; } };
+
 const thumb = (i, cls = '') => i && i.photos && i.photos[0] ? `<img src="${i.photos[0]}" alt="" ${cls}>` : `<span>${iconFor(i?.category)}</span>`;
 
 /* ---------- sheet ---------- */
@@ -179,14 +203,16 @@ function catView() {
 }
 
 function outfitsView() {
-  if (!state.outfits.length) return `<div class="empty"><b>No outfits yet</b>Tap + to combine pieces into an outfit.</div>`;
-  return state.outfits.map(o => {
+  const top = `<div class="row" style="margin-bottom:12px"><button class="btn primary" data-act="tryon">✨ Try on a new outfit</button></div>`;
+  if (!state.outfits.length) return top + `<div class="empty"><b>No outfits yet</b>Try pieces on a photo of yourself, or tap + to just group pieces together.</div>`;
+  return top + state.outfits.map(o => {
     const its = (o.itemIds || []).map(itemById).filter(Boolean);
     return `<div class="outfit">
       <h3>${esc(o.name)}</h3>
-      <div class="strip">${its.map(i => `<div class="t">${thumb(i)}</div>`).join('') || '<span class="muted">Items were removed</span>'}</div>
+      <div class="strip">${o.tryon && o.tryon.preview ? `<div class="t pv"><img src="${o.tryon.preview}" alt=""></div>` : ''}${its.map(i => `<div class="t">${thumb(i)}</div>`).join('') || '<span class="muted">Items were removed</span>'}</div>
       <div class="muted" style="margin-bottom:10px">${its.length} piece${its.length === 1 ? '' : 's'}</div>
       <div class="row">
+        <button class="btn primary" data-tryon="${o.id}">Try on</button>
         <button class="btn" data-edit-outfit="${o.id}">Edit</button>
       </div></div>`;
   }).join('');
@@ -387,7 +413,9 @@ function itemForm(id, preset = {}) {
     <h2>${id ? 'Edit item' : 'Add item'}</h2>
     <form id="itemForm" data-id="${id || ''}">
       <label>Photos <span class="muted">(first is the cover · up to 8)</span></label>
+      <label class="check"><input type="checkbox" id="rmbg" ${rmbgOn() ? 'checked' : ''}> Remove background from new photos</label>
       <div class="pgrid" id="photoGrid"></div>
+      <p class="muted" id="photoStatus" style="margin:6px 0 0"></p>
       <input type="file" id="photo" accept="image/*" multiple hidden>
       <label>Name *</label><input name="name" required maxlength="80" value="${esc(i.name)}" placeholder="e.g. Navy wool blazer">
       <div class="row">
@@ -439,20 +467,45 @@ function itemForm(id, preset = {}) {
   let photos = [...(i.photos || [])];
   const MAXP = 8;
   const drawPhotos = () => {
-    $('#photoGrid').innerHTML = photos.map((p, n) => `<div class="pt"><img src="${p}" alt=""><button type="button" class="x" data-rm="${n}" aria-label="Remove photo">✕</button>${n ? `<button type="button" class="cv" data-cover="${n}">Make cover</button>` : '<span class="cv on">Cover</span>'}</div>`).join('')
+    $('#photoGrid').innerHTML = photos.map((p, n) => `<div class="pt"><img src="${p}" alt=""><button type="button" class="x" data-rm="${n}" aria-label="Remove photo">✕</button><button type="button" class="cut" data-cut="${n}" aria-label="Remove background">✂ Cut</button>${n ? `<button type="button" class="cv" data-cover="${n}">Make cover</button>` : '<span class="cv on">Cover</span>'}</div>`).join('')
       + (photos.length < MAXP ? `<button type="button" class="pt add" data-addph><span>＋</span><small>Add photos</small></button>` : '');
   };
   drawPhotos();
   $('#photoGrid').onclick = e => {
-    const rm = e.target.closest('[data-rm]'), cv = e.target.closest('[data-cover]');
-    if (rm) { photos.splice(+rm.dataset.rm, 1); drawPhotos(); }
+    const rm = e.target.closest('[data-rm]'), cv = e.target.closest('[data-cover]'), cut = e.target.closest('[data-cut]');
+    if (cut) cutOne(+cut.dataset.cut);
+    else if (rm) { photos.splice(+rm.dataset.rm, 1); drawPhotos(); }
     else if (cv) { const [p] = photos.splice(+cv.dataset.cover, 1); photos.unshift(p); drawPhotos(); }
     else if (e.target.closest('[data-addph]')) $('#photo').click();
   };
+  const setStatus = t => { const el = $('#photoStatus'); if (el) el.textContent = t || ''; };
+  const submitBtn = $('#itemForm button[type=submit]');
+  const busy = on => { submitBtn.disabled = on; };
+  $('#rmbg').onchange = e => { try { localStorage.setItem('wardrobe.rmbg', e.target.checked ? '1' : '0'); } catch {} };
+  const failMsg = n => `Couldn't remove the background on ${n} photo${n === 1 ? '' : 's'} (it needs internet the first time). Kept the original${n === 1 ? '' : 's'}.`;
+  async function cutOne(n) {
+    busy(true); setStatus('Removing background…');
+    try { photos[n] = await removeBg(photos[n], setStatus); setStatus(''); }
+    catch (err) { console.warn(err); setStatus(failMsg(1)); }
+    busy(false); drawPhotos();
+  }
   $('#photo').onchange = async e => {
     const files = [...e.target.files].slice(0, MAXP - photos.length);
-    for (const f of files) { try { photos.push(await readPhoto(f)); } catch (err) { toast(err.message); } }
-    e.target.value = ''; drawPhotos();
+    e.target.value = '';
+    const cut = $('#rmbg').checked; let failed = 0;
+    busy(true);
+    for (let k = 0; k < files.length; k++) {
+      const tag = files.length > 1 ? ` (photo ${k + 1} of ${files.length})` : '';
+      try {
+        let p = await readPhoto(files[k]);
+        if (cut) {
+          setStatus('Removing background…' + tag);
+          try { p = await removeBg(p, t => setStatus(t + tag)); } catch (err) { console.warn(err); failed++; }
+        }
+        photos.push(p); drawPhotos();
+      } catch (err) { toast(err.message); }
+    }
+    setStatus(failed ? failMsg(failed) : ''); busy(false);
   };
   $('#itemForm').onsubmit = async e => {
     e.preventDefault();
@@ -502,7 +555,7 @@ function outfitForm(id) {
   $('#saveOutfit').onclick = async () => {
     if (!picked.size) return toast('Pick at least one piece');
     const out = { id: o?.id || uid(), createdAt: o?.createdAt || Date.now(), wears: o?.wears || [],
-      name: $('#oname').value.trim() || 'Untitled outfit', itemIds: [...picked] };
+      name: $('#oname').value.trim() || 'Untitled outfit', itemIds: [...picked], tryon: o?.tryon };
     await db.put('outfits', out); await load(); closeSheet(); render(); toast('Outfit saved');
   };
   const d = $('#delOutfit');
@@ -511,7 +564,7 @@ function outfitForm(id) {
 
 /* ---------- backup ---------- */
 async function exportBackup() {
-  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, collections: COLLS, items: state.items, outfits: state.outfits };
+  const data = { version: 1, exported: new Date().toISOString(), categories: CATS, subcategories: SUBS, collections: COLLS, items: state.items, outfits: state.outfits, bodies: state.bodies };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
   a.download = `wardrobe-backup-${today()}.json`; a.click();
@@ -525,7 +578,8 @@ async function importBackup(file) {
   if (Array.isArray(data.categories) && data.categories.length) { CATS = data.categories.map(String); saveCats(); }
   if (data.subcategories && typeof data.subcategories === 'object') { SUBS = data.subcategories; saveSubs(); }
   if (Array.isArray(data.collections)) { COLLS = data.collections.map(String); saveColls(); }
-  await db.clear('items'); await db.clear('outfits');
+  await db.clear('items'); await db.clear('outfits'); await db.clear('bodies');
+  for (const b of data.bodies || []) if (b && b.id) await db.put('bodies', b);
   for (const i of data.items) if (i && i.id) await db.put('items', i);
   for (const o of data.outfits || []) if (o && o.id) await db.put('outfits', o);
   await load(); render(); toast('Backup restored');
@@ -540,6 +594,7 @@ document.addEventListener('click', async e => {
   const oc = t.closest('[data-opencat]'); if (oc) { openCat(oc.dataset.opencat); return; }
   const sb = t.closest('[data-sub]'); if (sb) { state.sub = sb.dataset.sub; render(); return; }
   const card = t.closest('[data-item]'); if (card && !t.closest('[data-pick]')) { itemDetail(card.dataset.item); return; }
+  const tr = t.closest('[data-tryon]'); if (tr) { studio(tr.dataset.tryon); return; }
   const eo = t.closest('[data-edit-outfit]'); if (eo) { outfitForm(eo.dataset.editOutfit); return; }
   const act = t.closest('[data-act]');
   if (act) {
@@ -547,6 +602,7 @@ document.addEventListener('click', async e => {
     if (a === 'close') closeSheet();
     if (a === 'cats') manageCats();
     if (a === 'subs') manageSubs();
+    if (a === 'tryon') studio();
     if (a === 'colls') manageColls();
     if (a === 'back') { history.state && history.state.cat ? history.back() : goHome(); }
     if (a === 'edit') itemForm(id);
@@ -566,6 +622,151 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'importFile' && e.target.files[0]) importBackup(e.target.files[0]);
 });
+
+/* ---------- try-on studio ---------- */
+function placeFor(cat) {
+  const c = (cat || '').toLowerCase();
+  if (/dress|gown/.test(c)) return { x: .5, y: .5, w: .5 };
+  if (/coat|jacket|outer|blazer/.test(c)) return { x: .5, y: .42, w: .62 };
+  if (/top|shirt|tee|blouse|knit|jumper|sweater|hoodie/.test(c)) return { x: .5, y: .38, w: .48 };
+  if (/bottom|pant|jean|trouser|skirt|short|legging/.test(c)) return { x: .5, y: .66, w: .42 };
+  if (/shoe|sneaker|boot|heel|sandal/.test(c)) return { x: .5, y: .93, w: .34 };
+  if (/hat|cap/.test(c)) return { x: .5, y: .08, w: .28 };
+  if (/bag|purse/.test(c)) return { x: .8, y: .55, w: .22 };
+  if (/jewel|ring|necklace/.test(c)) return { x: .5, y: .27, w: .2 };
+  return { x: .5, y: .5, w: .35 };
+}
+const loadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+async function composeLook(layers, bodyData, W, H) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'); x.fillStyle = '#efe9dd'; x.fillRect(0, 0, W, H);
+  if (bodyData) { const im = await loadImg(bodyData); const k = Math.max(W / im.width, H / im.height), w = im.width * k, h = im.height * k; x.drawImage(im, (W - w) / 2, (H - h) / 2, w, h); }
+  for (const l of layers) {
+    const src = itemById(l.itemId)?.photos[0]; if (!src) continue;
+    const im = await loadImg(src), w = l.w * W, h = w * im.height / im.width;
+    x.save(); x.translate(l.x * W, l.y * H); x.rotate(l.r * Math.PI / 180); x.scale(l.flip ? -1 : 1, 1); x.drawImage(im, -w / 2, -h / 2, w, h); x.restore();
+  }
+  return c;
+}
+
+function studio(outfitId) {
+  const o = outfitId ? state.outfits.find(x => x.id === outfitId) : null;
+  const eligible = () => state.items.filter(i => i.photos[0]);
+  let layers = o?.tryon?.layers ? o.tryon.layers.map(l => ({ ...l }))
+    : (o?.itemIds || []).map(itemById).filter(i => i && i.photos[0]).map(i => ({ id: uid(), itemId: i.id, r: 0, flip: false, ...placeFor(i.category) }));
+  let bodyId = state.bodies.some(b => b.id === o?.tryon?.bodyId) ? o.tryon.bodyId : (state.bodies[0] && state.bodies[0].id) || null;
+  let sel = null, drag = null;
+  const body = () => state.bodies.find(b => b.id === bodyId);
+  const L = id => layers.find(l => l.id === id);
+  const lstyle = l => `left:${l.x * 100}%;top:${l.y * 100}%;width:${l.w * 100}%;transform:translate(-50%,-50%) rotate(${l.r}deg) scaleX(${l.flip ? -1 : 1})`;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  openSheet(`
+    <h2>${o ? 'Try on' : 'New try-on'}</h2>
+    <p class="muted">Drag pieces onto your photo, then resize and rotate. Photos with the background removed look best.</p>
+    <div class="stage" id="stage"></div>
+    <div class="bodies" id="bodies"></div>
+    <input type="file" id="bodyFile" accept="image/*" hidden>
+    <div id="ctl"></div>
+    <label>Add a piece</label><div class="tray" id="tray"></div>
+    <label>Outfit name</label><input id="oname" maxlength="60" placeholder="e.g. Friday dinner" value="${esc(o?.name)}">
+    <div class="stack">
+      <button class="btn primary" id="saveTry">Save outfit</button>
+      <button class="btn" id="saveImg">Save as image</button>
+      <button class="btn" data-act="close">Close</button>
+    </div>`);
+  const stage = $('#stage');
+
+  const drawStage = () => {
+    stage.innerHTML = (body() ? `<img class="body" src="${body().data}" alt="" draggable="false">`
+      : `<div class="nobody"><span style="font-size:2rem">📸</span>Add a photo of yourself to start.<br>Stand straight, full length, plain background if you can.</div>`)
+      + layers.map(l => { const it = itemById(l.itemId); return it && it.photos[0] ? `<img class="lyr ${l.id === sel ? 'sel' : ''}" data-l="${l.id}" src="${it.photos[0]}" alt="" draggable="false" style="${lstyle(l)}">` : ''; }).join('');
+  };
+  const drawBodies = () => {
+    $('#bodies').innerHTML = state.bodies.map(b => `<button type="button" class="bthumb ${b.id === bodyId ? 'on' : ''}" data-b="${b.id}"><img src="${b.data}" alt=""></button>`).join('')
+      + `<button type="button" class="bthumb add" id="addBody"><span>＋</span><small>Your photo</small></button>`
+      + (bodyId ? `<button type="button" class="btn" id="delBody" style="flex:none;padding:6px 10px;font-size:.8rem">Delete photo</button>` : '');
+  };
+  const drawTray = () => {
+    const list = eligible();
+    $('#tray').innerHTML = list.length ? list.map(i => `<button type="button" data-add="${i.id}" title="${esc(i.name)}"><img src="${i.photos[0]}" alt=""></button>`).join('')
+      : '<span class="muted">Add photos to your items first, then they appear here.</span>';
+  };
+  const drawCtl = () => {
+    const l = sel && L(sel);
+    $('#ctl').innerHTML = l ? `
+      <label>Size</label><input type="range" id="cs" min="8" max="130" value="${Math.round(l.w * 100)}">
+      <label>Rotate</label><input type="range" id="cr" min="-180" max="180" value="${l.r}">
+      <div class="row" style="margin-top:10px"><button type="button" class="btn" id="cf">⇄ Flip</button><button type="button" class="btn" id="cu">Bring to front</button><button type="button" class="btn danger" id="cx">Remove</button></div>`
+      : `<p class="muted" style="margin:10px 0 0">${layers.length ? 'Tap a piece to move, resize or rotate it.' : 'Tap a piece below to add it.'}</p>`;
+    if (!l) return;
+    const el = () => stage.querySelector(`[data-l="${l.id}"]`);
+    $('#cs').oninput = e => { l.w = e.target.value / 100; el().style.width = l.w * 100 + '%'; };
+    $('#cr').oninput = e => { l.r = +e.target.value; el().style.transform = lstyle(l).split('transform:')[1]; };
+    $('#cf').onclick = () => { l.flip = !l.flip; el().style.transform = lstyle(l).split('transform:')[1]; };
+    $('#cu').onclick = () => { layers = layers.filter(x => x !== l).concat(l); drawStage(); };
+    $('#cx').onclick = () => { layers = layers.filter(x => x !== l); sel = null; drawStage(); drawCtl(); };
+  };
+  const select = id => { sel = id; stage.querySelectorAll('.lyr').forEach(e => e.classList.toggle('sel', e.dataset.l === id)); drawCtl(); };
+
+  stage.onpointerdown = e => {
+    const el = e.target.closest('.lyr');
+    if (!el) { if (sel) select(null); return; }
+    select(el.dataset.l); const l = L(sel);
+    drag = { l, el, sx: e.clientX, sy: e.clientY, ox: l.x, oy: l.y };
+    el.setPointerCapture(e.pointerId); e.preventDefault();
+  };
+  stage.onpointermove = e => {
+    if (!drag) return;
+    const r = stage.getBoundingClientRect();
+    drag.l.x = clamp(drag.ox + (e.clientX - drag.sx) / r.width, 0, 1);
+    drag.l.y = clamp(drag.oy + (e.clientY - drag.sy) / r.height, 0, 1);
+    drag.el.style.left = drag.l.x * 100 + '%'; drag.el.style.top = drag.l.y * 100 + '%';
+  };
+  stage.onpointerup = stage.onpointercancel = () => { drag = null; };
+  stage.onwheel = e => { const l = sel && L(sel); if (!l) return; e.preventDefault(); l.w = clamp(l.w * (e.deltaY < 0 ? 1.05 : .95), .08, 1.3); stage.querySelector(`[data-l="${l.id}"]`).style.width = l.w * 100 + '%'; drawCtl(); };
+
+  $('#tray').onclick = e => {
+    const b = e.target.closest('[data-add]'); if (!b) return;
+    const it = itemById(b.dataset.add), l = { id: uid(), itemId: it.id, r: 0, flip: false, ...placeFor(it.category) };
+    layers.push(l); sel = l.id; drawStage(); drawCtl();
+  };
+  $('#bodies').onclick = async e => {
+    const t = e.target.closest('[data-b]');
+    if (t) { bodyId = t.dataset.b; drawStage(); drawBodies(); return; }
+    if (e.target.closest('#addBody')) { $('#bodyFile').click(); return; }
+    if (e.target.closest('#delBody') && confirm('Delete this photo of you? Outfits using it will switch to another photo.')) {
+      await db.del('bodies', bodyId); await load(); bodyId = (state.bodies[0] && state.bodies[0].id) || null; drawStage(); drawBodies();
+    }
+  };
+  $('#bodyFile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      const data = await readPhoto(f, 1200), b = { id: uid(), createdAt: Date.now(), data };
+      await db.put('bodies', b); await load(); bodyId = b.id; drawStage(); drawBodies();
+    } catch (err) { toast(err.message); }
+  };
+  $('#saveTry').onclick = async () => {
+    if (!layers.length) return toast('Add at least one piece');
+    const prev = (await composeLook(layers, body()?.data, 360, 480)).toDataURL('image/jpeg', .8);
+    const keep = (o?.itemIds || []).filter(id => { const it = itemById(id); return it && !it.photos[0]; });
+    const out = { id: o?.id || uid(), createdAt: o?.createdAt || Date.now(), wears: o?.wears || [],
+      name: $('#oname').value.trim() || o?.name || 'Untitled outfit',
+      itemIds: [...new Set([...layers.map(l => l.itemId).filter(id => itemById(id)), ...keep])],
+      tryon: { bodyId, layers, preview: prev } };
+    await db.put('outfits', out); await load(); closeSheet(); state.tab = 'outfits'; render(); toast('Outfit saved');
+  };
+  $('#saveImg').onclick = async () => {
+    if (!layers.length && !body()) return toast('Nothing to save yet');
+    const c = await composeLook(layers, body()?.data, 900, 1200);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const name = ($('#oname').value.trim() || 'outfit').replace(/[^\w \-]/g, '') + '.png';
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === 'AbortError') return; } }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  drawStage(); drawBodies(); drawTray(); drawCtl();
+}
 
 /* ---------- navigation ---------- */
 function presetForView() {

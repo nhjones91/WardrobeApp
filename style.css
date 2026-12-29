@@ -116,3 +116,26 @@ h3.sec{margin:20px 0 8px;font-size:1rem}
 .gthumbs{display:flex;gap:6px;margin-top:8px;overflow-x:auto}
 .gthumbs button{flex:none;width:52px;height:52px;border:0;padding:0;border-radius:8px;overflow:hidden;cursor:pointer;background:var(--chip)}
 .gthumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:.9rem;margin:0 0 8px}
+.check input{width:auto}
+.pt .cut{position:absolute;left:4px;top:4px;font-size:.7rem;padding:3px 8px;border-radius:99px;border:0;background:rgba(255,255,255,.9);color:#222;cursor:pointer}
+.pt img,.card .ph img,.gallery img{background:var(--chip)}
+button[disabled]{opacity:.5}
+
+/* try-on studio */
+.stage{position:relative;aspect-ratio:3/4;width:min(100%,calc(56dvh*.75));margin:10px auto;background:var(--chip);border-radius:14px;overflow:hidden;touch-action:pan-y;user-select:none}
+.stage .body{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.nobody{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;color:var(--muted);padding:24px;font-size:.9rem;gap:6px}
+.lyr{position:absolute;height:auto;touch-action:none;cursor:grab;-webkit-user-drag:none}
+.lyr.sel{outline:2px dashed var(--accent-text);outline-offset:3px}
+.bodies{display:flex;gap:8px;align-items:center;overflow-x:auto;padding:2px 0 6px}
+.bthumb{flex:none;width:52px;height:68px;border-radius:10px;border:2px solid transparent;padding:0;overflow:hidden;background:var(--chip);cursor:pointer}
+.bthumb.on{border-color:var(--accent-text)}
+.bthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.bthumb.add{display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px dashed var(--line);background:none;color:var(--muted)}
+.bthumb.add span{font-size:1.3rem;line-height:1}.bthumb.add small{font-size:.6rem}
+.tray{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}
+.tray button{flex:none;width:64px;height:64px;border:0;border-radius:10px;overflow:hidden;background:var(--chip);padding:0;cursor:pointer}
+.tray img{width:100%;height:100%;object-fit:contain;display:block}
+input[type=range]{padding:0;accent-color:var(--accent-text)}
+.strip .t.pv{width:84px;height:112px}
